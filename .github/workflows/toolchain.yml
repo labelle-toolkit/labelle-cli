@@ -50,7 +50,7 @@ jobs:
       # provisioning below is exercised through that CLI, not this install.
       - uses: mlugg/setup-zig@v2
         with:
-          version: 0.16.0
+          version: 0.17.1
 
       - name: Build CLI
         shell: bash
