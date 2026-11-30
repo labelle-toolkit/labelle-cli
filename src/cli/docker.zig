@@ -7,9 +7,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const config = @import("config.zig");
 
-/// The container builds with the CLI's default managed Zig. One constant,
-/// so the two cannot drift when the default moves.
-const ZIG_VERSION = @import("zig_toolchain.zig").DEFAULT_ZIG_VERSION;
+const zig_toolchain = @import("zig_toolchain.zig");
 
 const host_arch = switch (builtin.target.cpu.arch) {
     .aarch64 => "aarch64",
@@ -19,11 +17,37 @@ const host_arch = switch (builtin.target.cpu.arch) {
 
 const host_target = host_arch ++ "-" ++ @tagName(builtin.target.os.tag);
 
-// Download Zig from ziglang.org directly into the container.
-const install_zig = "apt-get update -qq > /dev/null && " ++
-    "apt-get install -y -qq curl xz-utils ca-certificates > /dev/null && " ++
-    "curl -fsSL https://ziglang.org/download/" ++ ZIG_VERSION ++ "/zig-x86_64-linux-" ++ ZIG_VERSION ++ ".tar.xz | tar -xJ -C /opt > /dev/null && " ++
-    "ln -sf /opt/zig-x86_64-linux-" ++ ZIG_VERSION ++ "/zig /usr/local/bin/zig";
+/// The shell that downloads Zig `version` from ziglang.org into the
+/// container. `version` is the one the PROJECT requires (its `zig_version`
+/// pin, else the one its engine builds with, else the CLI default): the same
+/// resolution a native build uses, so a project on an engine of the Zig 0.16
+/// era is not handed the CLI's newer default. It reaches a shell, so anything
+/// but a plain version string is refused. Caller owns the slice.
+fn installZigScript(allocator: std.mem.Allocator, version: []const u8) ![]u8 {
+    if (version.len == 0) return error.InvalidZigVersion;
+    for (version) |c| switch (c) {
+        '0'...'9', 'a'...'z', 'A'...'Z', '.', '-', '+' => {},
+        else => return error.InvalidZigVersion,
+    };
+    return allocator.print("apt-get update -qq > /dev/null && " ++
+        "apt-get install -y -qq curl xz-utils ca-certificates > /dev/null && " ++
+        "curl -fsSL https://ziglang.org/download/{0s}/zig-x86_64-linux-{0s}.tar.xz | tar -xJ -C /opt > /dev/null && " ++
+        "ln -sf /opt/zig-x86_64-linux-{0s}/zig /usr/local/bin/zig", .{version});
+}
+
+test "docker: the container installs the Zig version it is given, and refuses shell text" {
+    const a = std.testing.allocator;
+    const old = try installZigScript(a, "0.16.0");
+    defer a.free(old);
+    try std.testing.expect(std.mem.indexOf(u8, old, "/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz") != null);
+    try std.testing.expect(std.mem.indexOf(u8, old, zig_toolchain.DEFAULT_ZIG_VERSION) == null);
+    const new = try installZigScript(a, "0.17.1");
+    defer a.free(new);
+    try std.testing.expect(std.mem.indexOf(u8, new, "/opt/zig-x86_64-linux-0.17.1/zig") != null);
+    for ([_][]const u8{ "", "0.16.0; rm -rf /", "$(id)", "0.16.0 ", "a/b" }) |bad| {
+        try std.testing.expectError(error.InvalidZigVersion, installZigScript(a, bad));
+    }
+}
 
 /// Recursively copy a directory tree. `src` and `dst` are absolute paths.
 ///
@@ -182,7 +206,11 @@ fn sanitizeTarget(allocator: std.mem.Allocator, target: []const u8) ![]u8 {
 /// Run `zig build` inside a Docker container with inherited stdio, sharing
 /// the host Zig cache. macOS targets never get here: argument parsing refuses
 /// them (cli#471 X3). Returns the exit code of the docker process.
-pub fn runBuild(allocator: std.mem.Allocator, target_dir: []const u8, target_override: ?[]const u8, optimize: ?[]const u8) !u8 {
+pub fn runBuild(allocator: std.mem.Allocator, project_dir: []const u8, target_dir: []const u8, target_override: ?[]const u8, optimize: ?[]const u8) !u8 {
+    const required = try zig_toolchain.resolveRequiredVersion(allocator, project_dir);
+    defer allocator.free(required.version);
+    const install_zig = try installZigScript(allocator, required.version);
+    defer allocator.free(install_zig);
     const abs_target = try std.Io.Dir.cwd().realPathFileAlloc(config.globalIo(), target_dir, allocator);
     defer allocator.free(abs_target);
 
