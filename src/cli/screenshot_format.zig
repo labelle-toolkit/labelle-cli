@@ -22,10 +22,7 @@
 const std = @import("std");
 const config = @import("config.zig");
 
-const c = @cImport({
-    @cInclude("stb_image.h");
-    @cInclude("stb_image_write.h");
-});
+const c = @import("../stb.zig");
 
 /// An image format the CLI can both read (stb_image, see
 /// `stb_image_impl.c`'s `STBI_ONLY_*` set) and write (stb_image_write).
@@ -356,7 +353,7 @@ pub const ApplySpec = struct {
     /// directory under a cwd-relative `.zig-cache/tmp/`, so cwd-relative
     /// paths built from `sub_path` address exactly the same files.
     fn tmpPath(allocator: std.mem.Allocator, tmp: std.testing.TmpDir, name: []const u8) ![]u8 {
-        return std.fmt.allocPrint(allocator, ".zig-cache/tmp/{s}/{s}", .{ tmp.sub_path, name });
+        return allocator.print(".zig-cache/tmp/{s}/{s}", .{ tmp.sub_path, name });
     }
 
     const writeFixture = writeTestFixture;

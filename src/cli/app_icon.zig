@@ -41,10 +41,7 @@
 const std = @import("std");
 const config = @import("config.zig");
 
-const c = @cImport({
-    @cInclude("stb_image.h");
-    @cInclude("stb_image_write.h");
-});
+const c = @import("../stb.zig");
 
 /// Filename the assembler writes its bundled default icon to, relative
 /// to the generated target dir. Contract with labelle-assembler
