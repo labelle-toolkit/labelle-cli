@@ -25,7 +25,10 @@ const std = @import("std");
 /// project the current assembler line refuses to build). The
 /// released-path smoke test in ci.yml (init with NO local overrides →
 /// generate → build) fails if this constant rots again.
-pub const DEFAULT_ASSEMBLER_VERSION = "0.120.0";
+///
+/// 0.128.0 is the first assembler release built with, and generating for,
+/// Zig 0.17.1 (core 3 / engine 5 / gfx 3); it pairs with `versions.zon`.
+pub const DEFAULT_ASSEMBLER_VERSION = "0.128.0";
 const builtin = @import("builtin");
 const asm_cache = @import("asm_cache.zig");
 const compatibility = @import("compatibility.zig");

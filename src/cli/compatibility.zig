@@ -324,11 +324,13 @@ test "the pin set `labelle init` scaffolds passes the CLI's own check (#357)" {
     // 1.x set is asserted separately below as the case that SHOULD warn.
     // The CLI pin is this CLI's own version, so the case keeps meaning "on
     // the current line" across CLI major bumps (3.0.0 broke a hard-coded 2.0.0).
+    // The package pins are the curated set itself for the same reason (the
+    // Zig 0.17 set, core 3 / engine 5 / gfx 3, broke a hard-coded 2/3/2).
     const reported = project_config.ProjectConfig{
         .name = "my_game",
-        .core_version = "2.0.0",
-        .engine_version = "3.0.0",
-        .gfx_version = "2.0.0",
+        .core_version = project_config.CORE_VERSION,
+        .engine_version = project_config.ENGINE_VERSION,
+        .gfx_version = project_config.GFX_VERSION,
         .labelle_version = project_config.CLI_VERSION,
     };
     try std.testing.expectEqual(@as(u8, 0), compatWarnings(reported, false));
@@ -337,9 +339,9 @@ test "the pin set `labelle init` scaffolds passes the CLI's own check (#357)" {
     if (parseVersion(project_config.CLI_VERSION).major >= 3) {
         const cli_behind = project_config.ProjectConfig{
             .name = "my_game",
-            .core_version = "2.0.0",
-            .engine_version = "3.0.0",
-            .gfx_version = "2.0.0",
+            .core_version = project_config.CORE_VERSION,
+            .engine_version = project_config.ENGINE_VERSION,
+            .gfx_version = project_config.GFX_VERSION,
             .labelle_version = "2.1.1",
         };
         try std.testing.expectEqual(@as(u8, 1), compatWarnings(cli_behind, false));
@@ -361,9 +363,9 @@ test "the pin set `labelle init` scaffolds passes the CLI's own check (#357)" {
     // …as does the flagship game's set (core 1.28.0 + engine 2.13.0).
     const flagship = project_config.ProjectConfig{
         .name = "flying_platform",
-        .core_version = "2.0.0",
-        .engine_version = "3.0.0",
-        .gfx_version = "2.0.0",
+        .core_version = project_config.CORE_VERSION,
+        .engine_version = project_config.ENGINE_VERSION,
+        .gfx_version = project_config.GFX_VERSION,
         .labelle_version = project_config.CLI_VERSION,
     };
     try std.testing.expectEqual(@as(u8, 0), compatWarnings(flagship, false));

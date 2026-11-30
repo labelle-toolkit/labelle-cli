@@ -3,9 +3,11 @@
     // packages version on INDEPENDENT minor trains (the assembler unifies them
     // onto the project's core at build time), so these minors differ by design.
     // Bump to the latest releases as they're cut + CI-verified together.
-    .core = "2.1.0",
-    .engine = "3.4.1",
-    .gfx = "2.2.0",
+    // This set is the first one for Zig 0.17.1 (core 3 / engine 5 / gfx 3);
+    // the Zig 0.16 lines were core 2.x, engine 2.x-4.x and gfx 2.x.
+    .core = "3.0.0",
+    .engine = "5.0.0",
+    .gfx = "3.0.0",
     // No backend package pin (RFC cli#471 D4): `upgrade all` delegates the
     // backend bump to `labelle-assembler upgrade backend`, which pairs it
     // with gfx through its own version floors.
