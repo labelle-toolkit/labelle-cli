@@ -48,7 +48,7 @@ const is_windows = builtin.target.os.tag == .windows;
 /// Default Zig version resolved/downloaded when a project pins none and no
 /// engine mapping applies. Keep in lockstep with the CLI's own build Zig
 /// (the toolkit rides one Zig train) and with the SUB2/#280 bundled seed.
-pub const DEFAULT_ZIG_VERSION = "0.16.0";
+pub const DEFAULT_ZIG_VERSION = "0.17.1";
 
 // ── First-run seed (SUB2 / labelle-cli#280) ────────────────────────────
 //
@@ -191,7 +191,7 @@ pub fn lookupEnvOverride(allocator: std.mem.Allocator) !?[]u8 {
 
 /// Zig's os name in the release triple. Zig switched the archive naming from
 /// `zig-<os>-<arch>-<ver>` (≤0.14.0) to `zig-<arch>-<os>-<ver>` (0.14.1+); the
-/// toolkit rides 0.16.x, so we build the modern arch-first form.
+/// toolkit rides 0.16+, so we build the modern arch-first form.
 fn osName() error{UnsupportedPlatform}![]const u8 {
     return switch (builtin.target.os.tag) {
         .macos => "macos",
@@ -1147,7 +1147,7 @@ fn touch(path: []const u8) !void {
 test "seedAllowedFor: only the DEFAULT version is ever seeded" {
     try testing.expect(seedAllowedFor(DEFAULT_ZIG_VERSION));
     try testing.expect(!seedAllowedFor("0.15.2"));
-    try testing.expect(!seedAllowedFor("0.17.0"));
+    try testing.expect(!seedAllowedFor("0.16.0"));
 }
 
 test "seedArchiveName matches the downloaded archive's basename" {
@@ -1377,7 +1377,7 @@ test "ensureInstalledWithSeed: DEFAULT seed extracts to the downloaded layout, n
     // binary sits directly in the flat version dir, with lib/ beside it.
     const bin = try zig_cache.binaryPath(alloc, DEFAULT_ZIG_VERSION);
     defer alloc.free(bin);
-    try cwd.access(io, bin, .{}); // <root>/zig/0.16.0/zig
+    try cwd.access(io, bin, .{}); // <root>/zig/<default>/zig
 
     const vdir = try zig_cache.versionDir(alloc, DEFAULT_ZIG_VERSION);
     defer alloc.free(vdir);
