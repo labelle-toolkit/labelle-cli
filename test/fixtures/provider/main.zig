@@ -6,10 +6,21 @@ pub fn main(init: std.process.Init) !u8 {
     {
         var probe_args = try std.process.Args.Iterator.initAllocator(init.minimal.args, a);
         _ = probe_args.skip();
-        if (probe_args.next()) |first| if (std.mem.eql(u8, first, "linger")) {
-            init.io.sleep(std.Io.Duration.fromSeconds(120), .awake) catch {};
-            return 0;
-        };
+        if (probe_args.next()) |first| {
+            if (std.mem.eql(u8, first, "linger")) {
+                init.io.sleep(std.Io.Duration.fromSeconds(120), .awake) catch {};
+                return 0;
+            }
+            // `provider-probe build-noise <text>`: run by this package's own
+            // build (`PROVIDER_PROBE_BUILD_STDOUT`) to print on its stdout.
+            if (std.mem.eql(u8, first, "build-noise")) {
+                var buf: [256]u8 = undefined;
+                var out = std.Io.File.stdout().writerStreaming(init.io, &buf);
+                try out.interface.print("{s}\n", .{probe_args.next() orelse ""});
+                try out.interface.flush();
+                return 0;
+            }
+        }
     }
     const context = try init.minimal.environ.getAlloc(a, "LABELLE_CONTEXT");
     const bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, context, a, .limited(1024 * 1024));

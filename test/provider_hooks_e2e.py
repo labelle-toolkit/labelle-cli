@@ -86,13 +86,19 @@ elif argv and argv[0] == "generate":
         'pub fn build(b: *std.Build) void {\\n'
         '    const optimize = b.standardOptimizeOption(.{});\\n'
         '    const probe_opt = b.option([]const u8, "probe_opt", "an e2e build option") orelse "-";\\n'
+        # Zig 0.17 caches the configure phase; the log below is a side
+        # effect it does not track, so every invocation must configure.
+        '    b.graph.poisonCache();\\n'
         '    if (b.graph.environ_map.get("PROBE_CONFIGURE_LOG") != null) {\\n'
-        '        const log_path = b.pathFromRoot("configure.log");\\n'
+        '        const log_path = b.root.joinString(b.allocator, "configure.log") catch @panic("OOM");\\n'
         '        const previous = std.Io.Dir.cwd().readFileAlloc(b.graph.io, log_path, b.allocator, .limited(65536)) catch "";\\n'
+        # The mode as the CLI spells it (`-Doptimize=ReleaseSafe`): Zig
+        # 0.17 renamed the enum tags to debug / safe / fast / small.
+        '        const mode = switch (optimize) { .debug => "Debug", .safe => "ReleaseSafe", .fast => "ReleaseFast", .small => "ReleaseSmall" };\\n'
         '        const value = b.graph.environ_map.get("PROBE_TOOLCHAIN") orelse "-";\\n'
         '        const path_env = b.graph.environ_map.get("PATH") orelse "";\\n'
         '        const head = path_env[0 .. std.mem.indexOfScalar(u8, path_env, std.fs.path.delimiter) orelse path_env.len];\\n'
-        '        const line = b.fmt("{s}{s}|{s}|{s}|{s}\\\\n", .{ previous, @tagName(optimize), value, head, probe_opt });\\n'
+        '        const line = b.fmt("{s}{s}|{s}|{s}|{s}\\\\n", .{ previous, mode, value, head, probe_opt });\\n'
         '        std.Io.Dir.cwd().writeFile(b.graph.io, .{ .sub_path = log_path, .data = line }) catch @panic("configure.log");\\n'
         '    }\\n'
         '    const exe = b.addExecutable(.{ .name = "game", .root_module = b.createModule(.{\\n'
