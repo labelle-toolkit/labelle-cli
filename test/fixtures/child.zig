@@ -37,7 +37,7 @@ pub fn main(init: std.process.Init) !u8 {
         const grandchild = try std.process.spawn(init.io, .{ .argv = &.{ exe, "sleep:60000" }, .stdin = .ignore, .stdout = .ignore, .stderr = .ignore });
         const pid: u64 = if (@import("builtin").os.tag == .windows) GetProcessId(grandchild.id.?) else @intCast(grandchild.id.?);
         var buf: [32]u8 = undefined;
-        try std.Io.Dir.cwd().writeFile(init.io, .{ .sub_path = pid_file, .data = try std.fmt.bufPrint(&buf, "{d}\n", .{pid}) });
+        try std.Io.Dir.cwd().writeFile(init.io, .{ .sub_path = pid_file, .data = try std.mem.print(&buf, "{d}\n", .{pid}) });
         sleepMs(60_000);
         return 0;
     }
@@ -52,7 +52,7 @@ pub fn main(init: std.process.Init) !u8 {
         const grandchild = try std.process.spawn(init.io, options);
         const pid: u64 = if (@import("builtin").os.tag == .windows) GetProcessId(grandchild.id.?) else @intCast(grandchild.id.?);
         var buf: [32]u8 = undefined;
-        try std.Io.Dir.cwd().writeFile(init.io, .{ .sub_path = pid_file, .data = try std.fmt.bufPrint(&buf, "{d}\n", .{pid}) });
+        try std.Io.Dir.cwd().writeFile(init.io, .{ .sub_path = pid_file, .data = try std.mem.print(&buf, "{d}\n", .{pid}) });
         try std.Io.File.stdout().writeStreamingAll(init.io, "child-output\n");
         return 0;
     }

@@ -77,7 +77,7 @@ const Fixture = struct {
     /// `labelle test <project> --no-libs`, stderr+stdout captured.
     fn labelleTest(self: *Fixture) !Result {
         self.runs += 1;
-        const log_path = try std.fmt.allocPrint(self.a, "{s}/labelle-test-{d}.log", .{ self.project_dir, self.runs });
+        const log_path = try self.a.print("{s}/labelle-test-{d}.log", .{ self.project_dir, self.runs });
         const log_file = try std.Io.Dir.cwd().createFile(io, log_path, .{});
         var child = try std.process.spawn(io, .{
             .argv = &.{ self.cli_bin, "test", self.project_dir, "--no-libs" },
@@ -152,7 +152,7 @@ test "test freshness e2e: only `labelle test` between edits — edit, add, delet
     const deps_dir = (try envOpt(a, "LABELLE_E2E_DEPS")) orelse return error.SkipZigTest;
     const assembler_bin = (try envOpt(a, "LABELLE_ASSEMBLER")) orelse return error.SkipZigTest;
     if (assembler_bin.len == 0 or deps_dir.len == 0) return error.SkipZigTest;
-    const exe_suffix = if (builtin.os.tag == .windows) ".exe" else "";
+    const exe_suffix = if (builtin.target.os.tag == .windows) ".exe" else "";
     const cli_bin_raw = (try envOpt(a, "LABELLE_E2E_CLI_BIN")) orelse
         try std.fs.path.join(a, &.{ "zig-out", "bin", "labelle" ++ exe_suffix });
     const cli_src = (try envOpt(a, "LABELLE_E2E_CLI_SRC")) orelse
@@ -179,7 +179,7 @@ test "test freshness e2e: only `labelle test` between edits — edit, add, delet
     const base_len = try tmp.dir.realPath(io, &base_buf);
     const project_dir = try std.fs.path.join(a, &.{ base_buf[0..base_len], "fresh_e2e" });
 
-    const project_labelle = try std.fmt.allocPrint(a,
+    const project_labelle = try a.print(
         \\.{{
         \\    .name = "fresh_e2e", .title = "fresh_e2e", .width = 320, .height = 200, .target_fps = 60,
         \\    .backend = .null, .y_axis = .up, .ecs = .zig_ecs, .plugins = .{{}},
