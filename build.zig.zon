@@ -12,8 +12,8 @@
         // schema (src/cli/project_config.zig) and its own self-contained
         // assembler-binary bootstrap (src/cli/asm_cache.zig).
         .zspec = .{
-            .url = "https://github.com/apotema/zspec/archive/v0.9.1.tar.gz",
-            .hash = "zspec-0.9.1-jaKLbbX4AwBKANdetxzzWc3UTO0UY0lcJJzTagQHlt5K",
+            .url = "https://github.com/apotema/zspec/archive/v0.10.0.tar.gz",
+            .hash = "zspec-0.10.0-jaKLbbQlBABK3_qQJn5tDMF0wbJmepYdXFQug35tOur4",
         },
         // `labelle pack` (#214) decodes/encodes PNG via the vendored stb
         // C sources in src/cli/ (stb_image*.h + stb_image_impl.c), wired
