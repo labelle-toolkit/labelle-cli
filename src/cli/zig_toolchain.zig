@@ -24,14 +24,13 @@
 //!   3. `zig_version` pin in `project.labelle` (`launcher_manifest`).
 //!   4. Engine-derived: map the pinned engine version (`project.labelle`
 //!      `engine_version`, else `labelle.lock`) to its required Zig via
-//!      `zigVersionForEngine`. Only the engine 1.x train is mapped (to
-//!      Zig 0.16.0); every later engine falls through to the default — the
-//!      *source* is attributed to the engine so
-//!      `toolchain which` reports it honestly, and the map is the seam where
-//!      future engine-train divergence lands. NOTE: there is no first-class
-//!      engine→Zig table in the toolkit yet (the engine's
+//!      `zigVersionForEngine`: engine 1.x-4.x build with Zig 0.16.0, engine
+//!      5.x with Zig 0.17.1. An engine major the table does not know falls
+//!      through to the default — the *source* is attributed to the engine
+//!      so `toolchain which` reports it honestly. NOTE: there is no
+//!      first-class engine→Zig table in the toolkit yet (the engine's
 //!      `minimum_zig_version` is not surfaced to the CLI at runtime); this
-//!      map is the most-defensible stand-in. See PR notes.
+//!      map is the most-defensible stand-in.
 //!   5. `DEFAULT_ZIG_VERSION` constant — kept in lockstep with the CLI's own
 //!      build Zig and the SUB2/#280 bundled seed.
 
@@ -229,26 +228,28 @@ pub fn archiveUrl(allocator: std.mem.Allocator, version: []const u8) ![]u8 {
 
 // ── Version resolution ───────────────────────────────────────────────
 
-/// Map a pinned engine version to its required Zig version. The toolkit
-/// currently ships every package (engine included) on a single Zig train;
-/// only the engine 1.x major is mapped (`engine_1x_zig_version`). Returns
-/// null for any other engine so the caller falls through to the default.
+/// Map a pinned engine version to the Zig version that engine major builds
+/// with. Complete and explicit for every released engine major:
 ///
-/// This is the seam where future divergence lands: when an engine 2.x train
-/// requires a different Zig, add an arm here. Kept intentionally small rather
-/// than fabricating a speculative table.
+///   - engine 1.x-4.x → Zig 0.16.0
+///   - engine 5.x     → Zig 0.17.1
+///
+/// These are constants of their own, NOT `DEFAULT_ZIG_VERSION`: a released
+/// engine never changes compiler, so a project pinned to engine 2.x-4.x keeps
+/// building with Zig 0.16.0 after the CLI default moves on. Returns null only
+/// for a major this CLI does not know (0, or one released after it), where
+/// the caller falls through to the default. Add an arm per new engine major.
 pub fn zigVersionForEngine(engine_version: []const u8) ?[]const u8 {
     const major = util.parseVersion(engine_version) / 1_000_000;
     return switch (major) {
-        1 => engine_1x_zig_version,
+        1...4 => zig_for_engine_1_to_4,
+        5 => zig_for_engine_5,
         else => null,
     };
 }
 
-/// The Zig the engine 1.x train builds with. Its own constant, not
-/// `DEFAULT_ZIG_VERSION`: an engine release never changes compiler, so this
-/// must stay put when the CLI default moves to a newer Zig.
-const engine_1x_zig_version = "0.16.0";
+const zig_for_engine_1_to_4 = "0.16.0";
+const zig_for_engine_5 = "0.17.1";
 
 /// Resolve the Zig VERSION the project requires and where it came from.
 /// Does not consult the path overrides (those short-circuit in `resolveZig`);
@@ -940,9 +941,57 @@ test "archiveUrl builds the modern arch-os triple on ziglang.org" {
     try testing.expect(arch_idx < os_idx);
 }
 
-test "zigVersionForEngine maps the 1.x train to its own Zig, whatever the default; unknown -> null" {
-    try testing.expectEqualStrings("0.16.0", zigVersionForEngine("1.65.0").?);
-    try testing.expect(zigVersionForEngine("2.0.0") == null);
+test "zigVersionForEngine: engine 1-4 -> Zig 0.16.0, engine 5 -> Zig 0.17.1, unknown -> null" {
+    for ([_][]const u8{ "1.0.0", "1.65.0", "2.0.0", "2.22.0", "3.4.1", "4.0.0", "4.1.4", "4.99.99" }) |ev| {
+        try testing.expectEqualStrings("0.16.0", zigVersionForEngine(ev).?);
+    }
+    for ([_][]const u8{ "5.0.0", "5.0.1", "5.12.3" }) |ev| {
+        try testing.expectEqualStrings("0.17.1", zigVersionForEngine(ev).?);
+    }
+    // Majors this CLI does not know fall through to the default.
+    for ([_][]const u8{ "0.9.0", "6.0.0", "not-a-version", "" }) |ev| {
+        try testing.expect(zigVersionForEngine(ev) == null);
+    }
+}
+
+// The reason the table exists: the CLI default is Zig 0.17.1, and a project
+// pinned to an engine of the Zig 0.16 era must NOT fall through to it.
+test "resolveRequiredVersion: engines 2.x-4.x stay on Zig 0.16.0, not the CLI default; engine 5.x gets 0.17.1" {
+    const alloc = testing.allocator;
+    const cases = [_]struct { engine: []const u8, zig: []const u8 }{
+        .{ .engine = "2.22.0", .zig = "0.16.0" },
+        .{ .engine = "3.4.1", .zig = "0.16.0" },
+        .{ .engine = "4.1.4", .zig = "0.16.0" },
+        .{ .engine = "5.0.0", .zig = "0.17.1" },
+    };
+    for (cases) |case| {
+        // Once from project.labelle, once from labelle.lock alone.
+        for ([_]bool{ true, false }) |in_project| {
+            var tmp = testing.tmpDir(.{});
+            defer tmp.cleanup();
+            const project = try std.fmt.allocPrint(alloc, ".{{ .name = \"t\"{s}{s}{s} }}", .{
+                if (in_project) ", .engine_version = \"" else "",
+                if (in_project) case.engine else "",
+                if (in_project) "\"" else "",
+            });
+            defer alloc.free(project);
+            try tmp.dir.writeFile(config.globalIo(), .{ .sub_path = "project.labelle", .data = project });
+            if (!in_project) {
+                const lock = try std.fmt.allocPrint(alloc, ".{{ .resolved = .{{ .engine = .{{ .version = \"{s}\" }} }} }}", .{case.engine});
+                defer alloc.free(lock);
+                try tmp.dir.writeFile(config.globalIo(), .{ .sub_path = "labelle.lock", .data = lock });
+            }
+            var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+            const n = try tmp.dir.realPath(config.globalIo(), &buf);
+
+            const r = try resolveRequiredVersion(alloc, buf[0..n]);
+            defer alloc.free(r.version);
+            try testing.expectEqualStrings(case.zig, r.version);
+            try testing.expectEqual(VersionSource.engine_derived, r.source);
+        }
+    }
+    // The premise: were these to fall through, they would get the default.
+    try testing.expect(!std.mem.eql(u8, "0.16.0", DEFAULT_ZIG_VERSION));
 }
 
 test "resolveRequiredVersion: no project -> default" {
