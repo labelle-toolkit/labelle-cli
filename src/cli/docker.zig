@@ -7,7 +7,9 @@ const std = @import("std");
 const builtin = @import("builtin");
 const config = @import("config.zig");
 
-const ZIG_VERSION = "0.16.0";
+/// The container builds with the CLI's default managed Zig. One constant,
+/// so the two cannot drift when the default moves.
+const ZIG_VERSION = @import("zig_toolchain.zig").DEFAULT_ZIG_VERSION;
 
 const host_arch = switch (builtin.target.cpu.arch) {
     .aarch64 => "aarch64",

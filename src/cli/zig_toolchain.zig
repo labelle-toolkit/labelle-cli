@@ -24,9 +24,9 @@
 //!   3. `zig_version` pin in `project.labelle` (`launcher_manifest`).
 //!   4. Engine-derived: map the pinned engine version (`project.labelle`
 //!      `engine_version`, else `labelle.lock`) to its required Zig via
-//!      `zigVersionForEngine`. Today the whole toolkit rides ONE Zig train
-//!      (0.16.x), so the map returns `DEFAULT_ZIG_VERSION` for the current
-//!      engine major — but the *source* is attributed to the engine so
+//!      `zigVersionForEngine`. Only the engine 1.x train is mapped (to
+//!      Zig 0.16.0); every later engine falls through to the default — the
+//!      *source* is attributed to the engine so
 //!      `toolchain which` reports it honestly, and the map is the seam where
 //!      future engine-train divergence lands. NOTE: there is no first-class
 //!      engine→Zig table in the toolkit yet (the engine's
@@ -230,9 +230,9 @@ pub fn archiveUrl(allocator: std.mem.Allocator, version: []const u8) ![]u8 {
 // ── Version resolution ───────────────────────────────────────────────
 
 /// Map a pinned engine version to its required Zig version. The toolkit
-/// currently ships every package (engine included) on a single Zig train, so
-/// any engine on the 1.x major maps to `DEFAULT_ZIG_VERSION`. Returns null for
-/// an unrecognized engine so the caller falls through to the default.
+/// currently ships every package (engine included) on a single Zig train;
+/// only the engine 1.x major is mapped (`engine_1x_zig_version`). Returns
+/// null for any other engine so the caller falls through to the default.
 ///
 /// This is the seam where future divergence lands: when an engine 2.x train
 /// requires a different Zig, add an arm here. Kept intentionally small rather
@@ -240,10 +240,15 @@ pub fn archiveUrl(allocator: std.mem.Allocator, version: []const u8) ![]u8 {
 pub fn zigVersionForEngine(engine_version: []const u8) ?[]const u8 {
     const major = util.parseVersion(engine_version) / 1_000_000;
     return switch (major) {
-        1 => DEFAULT_ZIG_VERSION,
+        1 => engine_1x_zig_version,
         else => null,
     };
 }
+
+/// The Zig the engine 1.x train builds with. Its own constant, not
+/// `DEFAULT_ZIG_VERSION`: an engine release never changes compiler, so this
+/// must stay put when the CLI default moves to a newer Zig.
+const engine_1x_zig_version = "0.16.0";
 
 /// Resolve the Zig VERSION the project requires and where it came from.
 /// Does not consult the path overrides (those short-circuit in `resolveZig`);
@@ -935,8 +940,8 @@ test "archiveUrl builds the modern arch-os triple on ziglang.org" {
     try testing.expect(arch_idx < os_idx);
 }
 
-test "zigVersionForEngine maps the 1.x train to the default; unknown -> null" {
-    try testing.expectEqualStrings(DEFAULT_ZIG_VERSION, zigVersionForEngine("1.65.0").?);
+test "zigVersionForEngine maps the 1.x train to its own Zig, whatever the default; unknown -> null" {
+    try testing.expectEqualStrings("0.16.0", zigVersionForEngine("1.65.0").?);
     try testing.expect(zigVersionForEngine("2.0.0") == null);
 }
 
@@ -983,7 +988,7 @@ test "resolveRequiredVersion: engine_version derives when no explicit pin" {
 
     const r = try resolveRequiredVersion(alloc, buf[0..n]);
     defer alloc.free(r.version);
-    try testing.expectEqualStrings(DEFAULT_ZIG_VERSION, r.version);
+    try testing.expectEqualStrings("0.16.0", r.version);
     try testing.expectEqual(VersionSource.engine_derived, r.source);
 }
 
@@ -1005,7 +1010,7 @@ test "resolveRequiredVersion: falls back to labelle.lock engine version" {
     const r = try resolveRequiredVersion(alloc, buf[0..n]);
     defer alloc.free(r.version);
     try testing.expectEqual(VersionSource.engine_derived, r.source);
-    try testing.expectEqualStrings(DEFAULT_ZIG_VERSION, r.version);
+    try testing.expectEqualStrings("0.16.0", r.version);
 }
 
 test "resolveZig: --zig flag override returns the path verbatim; env wins over flag" {

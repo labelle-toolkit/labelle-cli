@@ -257,6 +257,17 @@ fn exitStatus(term: std.process.Child.Term) u8 {
 // "steps" node — unit-tested against synthesized packets), so richer
 // data lights up without code changes once a fixed Zig lands.
 //
+// Zig 0.17.1 (re-measured the same way): the wire format is unchanged
+// (`Node.Storage`, 120-byte names, the 0xFFFFFFFF IPC marker), and the
+// maker's "steps" tree still does not reach the fd, so `step`/`total`
+// stay null. What changed is the frontend's own subtree: 0.17 no longer
+// compiles a build runner per project. Its root node is "Compiling maker
+// (first time setup)" and it appears once per toolchain + global cache
+// (966 kB of packets on a cold global cache); every later `zig build`,
+// including a cold project build, writes 0 bytes. So under 0.17 the feed
+// is heartbeats only in practice, where 0.16 at least named the build
+// script compile whenever build.zig changed.
+//
 // Why the `/usr/bin/env ZIG_PROGRESS=<fd>` argv wrapper instead of putting
 // the var in `environ_map`: `std.process.spawn` actively *strips* a
 // `ZIG_PROGRESS` key from any user-supplied env block unless it manages
@@ -765,6 +776,15 @@ pub fn fixFingerprint(allocator: std.mem.Allocator, project_dir: []const u8, out
     // fingerprint — swallowing the real build into this probe (~0.15s vs
     // minutes; found while wiring the cli#284 progress feed, which showed
     // the cold compile landing inside the "generate" phase).
+    // Checked against Zig 0.17.1, where `zig build` moved into the build
+    // system and build.zig runs in a separate configurer: the manifest is
+    // still validated before configuration, the message still reads
+    // `invalid fingerprint: 0x…; if this is a new or forked package, use
+    // this value: 0x…` on stderr (now with a cwd-relative `build.zig.zon`
+    // path instead of an absolute one), and the exit status is still 1.
+    // A manifest with NO fingerprint reports `suggested value: 0x…`
+    // instead, in 0.16 and 0.17 alike; this probe does not handle that
+    // case (the assembler always emits one).
     // The target owner's `build_options` (wire 1.6.0+) reach the probe too:
     // it configures the generated build, as the compile will.
     var args_arena = std.heap.ArenaAllocator.init(allocator);
