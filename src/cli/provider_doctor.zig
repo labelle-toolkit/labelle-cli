@@ -471,7 +471,7 @@ const Recorder = struct {
         for (self.stdouts) |entry| if (std.mem.eql(u8, entry[0], step.label)) {
             stdout.* = entry[1];
         };
-        try self.calls.append(self.a, try std.fmt.allocPrint(self.a, "{s}:{s}", .{ step.label, command.executable }));
+        try self.calls.append(self.a, try self.a.print("{s}:{s}", .{ step.label, command.executable }));
         for (self.errors) |label| if (std.mem.eql(u8, label, step.label)) return error.ProviderCompilerMissing;
         for (self.exit_codes) |entry| if (std.mem.eql(u8, entry[0], step.label)) return entry[1];
         return 0;
@@ -730,7 +730,7 @@ test "provider doctor: one host resolution per doctor, failure included, and eve
     for ([_][]const u8{ "project", "pkg-a", "pkg-b" }) |dir| try tmp.dir.createDirPath(io, dir);
     const root = try tmp.dir.realPathFileAlloc(io, "project", a);
     for ([_][2][]const u8{ .{ "pkg-a", "a" }, .{ "pkg-b", "b" } }) |pkg| {
-        const text = try std.fmt.allocPrint(a, ".{{ .name = \"{s}\", .manifest_version = 2, .command_contract = \">=1.0.0 <2.0.0\", .namespace = \"{s}\", .commands = .{{ .{{ .name = \"doctor\", .build_step = \"t\", .executable = \"bin/t\", .help = \"h\" }} }} }}", .{ pkg[0], pkg[1] });
+        const text = try a.print(".{{ .name = \"{s}\", .manifest_version = 2, .command_contract = \">=1.0.0 <2.0.0\", .namespace = \"{s}\", .commands = .{{ .{{ .name = \"doctor\", .build_step = \"t\", .executable = \"bin/t\", .help = \"h\" }} }} }}", .{ pkg[0], pkg[1] });
         try tmp.dir.writeFile(io, .{ .sub_path = try std.fs.path.join(a, &.{ pkg[0], "plugin.labelle" }), .data = text });
     }
     const deps = ".{ .name = \"pkg-a\", .repo = \"local:../pkg-a\", .version = \"1.0.0\" }, .{ .name = \"pkg-b\", .repo = \"local:../pkg-b\", .version = \"1.0.0\" }";

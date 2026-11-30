@@ -119,7 +119,7 @@ pub fn canonicalSource(a: std.mem.Allocator, source: []const u8) ![]const u8 {
 pub fn projectSource(a: std.mem.Allocator, root: []const u8, canonical: []const u8) ![]const u8 {
     if (isUrl(canonical)) return canonical;
     const relative = try std.fs.path.relative(a, root, null, root, canonical);
-    if (builtin.os.tag == .windows) std.mem.replaceScalar(u8, relative, '\\', '/');
+    if (builtin.target.os.tag == .windows) std.mem.replaceScalar(u8, relative, '\\', '/');
     return relative;
 }
 
@@ -313,8 +313,8 @@ pub fn offlineRequested(a: std.mem.Allocator) bool {
 
 const AcceptFixture = @import("test_fixtures.zig").AcceptFixture;
 
-const commit_a = "1" ** 40;
-const hash_a = "a" ** 64;
+const commit_a = &@as([40]u8, @splat('1'));
+const hash_a = &@as([64]u8, @splat('a'));
 
 fn testRecord(comptime package: []const u8, comptime version: []const u8, comptime targets: []const u8) []const u8 {
     return "{\"package\":\"" ++ package ++ "\",\"repo\":\"owner/" ++ package ++ "\",\"version\":\"" ++ version ++
@@ -427,7 +427,7 @@ test "provider registry lookup: offline never fetches; a failed, unparseable or 
 }
 
 test "provider registry lookup: the download capture is capped in the CLI, not only by curl" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -505,7 +505,7 @@ test "provider registry lookup: a record that does not verify is a generic miss 
         // Another snapshot's document under this digest.
         try std.json.Stringify.valueAlloc(a, Accepted{ .source = fork, .document_sha256 = digest, .document = other_doc }, .{}),
         // A CLI 2.0.0 record: no digest binds its source to its document.
-        try std.fmt.allocPrint(a, "{{\"schema_version\":1,\"source\":\"{s}\",\"document\":{s}}}", .{ fork, other_json }),
+        try a.print("{{\"schema_version\":1,\"source\":\"{s}\",\"document\":{s}}}", .{ fork, other_json }),
         // A source that is not one printable line.
         try std.json.Stringify.valueAlloc(a, Accepted{ .source = "https://example.test/\x1b[2Jx", .document_sha256 = digest, .document = custom_doc }, .{}),
         // Not a record at all.
@@ -667,7 +667,7 @@ test "provider registry lookup: a local source is compared in the lock's project
 }
 
 test "provider registry lookup: a local source on another Windows drive is kept absolute" {
-    if (builtin.os.tag != .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag != .windows) return error.SkipZigTest;
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();

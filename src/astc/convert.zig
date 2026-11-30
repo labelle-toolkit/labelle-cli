@@ -115,7 +115,7 @@ pub fn outputPath(allocator: std.mem.Allocator, src: []const u8) ![]u8 {
         src[0 .. src.len - ".png".len]
     else
         src;
-    return std.fmt.allocPrint(allocator, "{s}.astc", .{stem});
+    return allocator.print("{s}.astc", .{stem});
 }
 
 /// Build the astcenc argv:  `astcenc -cs <src.png> <out.astc> 8x8 -fast`.

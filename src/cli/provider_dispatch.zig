@@ -359,7 +359,7 @@ pub fn requirePinnedAt(a: std.mem.Allocator, lock_path: []const u8, provider: Pr
         return error.MissingProjectLock;
     };
     const Lock = struct { plugins: []const project.PluginDep = &.{} };
-    const lock = try std.zon.parse.fromSliceAlloc(Lock, a, try a.dupeZ(u8, lock_bytes), null, .{ .ignore_unknown_fields = true });
+    const lock = try @import("util.zig").parseZon(Lock, a, try a.dupeSentinel(u8, lock_bytes, 0), .{ .ignore_unknown_fields = true });
     try validatePin(provider.dep, lock.plugins);
     if (!provider.verified) {
         std.debug.print("labelle: remote provider '{s}' is unpinned. Run labelle providers resolve, review the pins, then repeat with --accept.\n", .{provider.dep.name});
@@ -375,7 +375,7 @@ fn isHelp(arg: []const u8) bool {
 /// A canonical child must be strictly beneath its canonical parent.
 pub fn contained(parent: []const u8, child: []const u8) bool {
     if (parent.len == 0) return false;
-    const prefix = if (builtin.os.tag == .windows)
+    const prefix = if (builtin.target.os.tag == .windows)
         child.len > parent.len and std.ascii.eqlIgnoreCase(parent, child[0..parent.len])
     else
         std.mem.startsWith(u8, child, parent) and child.len > parent.len;
@@ -384,8 +384,8 @@ pub fn contained(parent: []const u8, child: []const u8) bool {
 }
 
 fn executable(a: std.mem.Allocator, prefix: []const u8, relative: []const u8) ![]const u8 {
-    const suffix = if (builtin.os.tag == .windows) ".exe" else "";
-    const path = try std.fs.path.join(a, &.{ prefix, try std.fmt.allocPrint(a, "{s}{s}", .{ relative, suffix }) });
+    const suffix = if (builtin.target.os.tag == .windows) ".exe" else "";
+    const path = try std.fs.path.join(a, &.{ prefix, try a.print("{s}{s}", .{ relative, suffix }) });
     const resolved = try real(a, path);
     if (!contained(try real(a, prefix), resolved)) return error.EscapingProviderExecutable;
     const stat = try std.Io.Dir.cwd().statFile(config.globalIo(), resolved, .{});
@@ -773,8 +773,8 @@ fn runStdoutToStderr(cwd: []const u8, argv: []const []const u8, env: *const std.
 fn exitStatus(term: std.process.Child.Term) u8 {
     return switch (term) {
         .exited => |code| code,
-        .signal => |sig| 128 +% @as(u8, @truncate(@intFromEnum(sig))),
-        .stopped => |sig| 128 +% @as(u8, @truncate(@intFromEnum(sig))),
+        .signal => |sig| 128 +% @as(u8, @truncate(@backingInt(sig))),
+        .stopped => |sig| 128 +% @as(u8, @truncate(@backingInt(sig))),
         .unknown => 1,
     };
 }
@@ -841,8 +841,7 @@ test "provider dispatch: only a built-in command's name is reserved" {
     for (reserved) |name| {
         if (std.mem.eql(u8, name, "providers")) continue;
         var found = false;
-        inline for (@typeInfo(Command).@"enum".fields) |field| {
-            const tag = field.name;
+        inline for (@typeInfo(Command).@"enum".field_names) |tag| {
             const bare = if (comptime std.mem.endsWith(u8, tag, "_cmd")) tag[0 .. tag.len - "_cmd".len] else tag;
             found = found or std.mem.eql(u8, name, bare);
         }

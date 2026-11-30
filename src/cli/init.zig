@@ -49,7 +49,7 @@ fn withCliVersion(allocator: std.mem.Allocator, cmd_args: []const []const u8, cl
     const out = try allocator.alloc([]const u8, cmd_args.len + 1);
     errdefer allocator.free(out);
     @memcpy(out[0..cmd_args.len], cmd_args);
-    out[cmd_args.len] = try std.fmt.allocPrint(allocator, labelle_version_flag ++ "={s}", .{cli_version});
+    out[cmd_args.len] = try allocator.print(labelle_version_flag ++ "={s}", .{cli_version});
     return out;
 }
 

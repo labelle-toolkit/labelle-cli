@@ -115,7 +115,7 @@ test "provider hooks: each phase runs on a scratch arena that is freed on return
     };
     const out = try std.fs.path.join(a, &.{ root, "zig-out" });
     // Production wiring: the default launcher IS the real one.
-    try std.testing.expect((std.meta.fieldInfo(Site, .run_tool).defaultValue() orelse return error.TestUnexpectedResult) == dispatch.runTool);
+    try std.testing.expect((@import("util.zig").fieldDefault(Site, "run_tool") orelse return error.TestUnexpectedResult) == dispatch.runTool);
 
     try std.testing.expectEqual(@as(u8, 0), try runPhase(&site, &.{planned}, .build, .after, out));
     try std.testing.expectEqual(@as(usize, 1), Spy.calls);

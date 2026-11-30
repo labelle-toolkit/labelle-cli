@@ -94,7 +94,7 @@ const Published = struct {
         const g = try std.Io.Dir.cwd().readFileAlloc(config.globalIo(), self.publisher.generation_file, a, .limited(64));
         defer a.free(g);
         var buf: [24]u8 = undefined;
-        try std.testing.expectEqualStrings(try std.fmt.bufPrint(&buf, "{d}\n", .{generation}), g);
+        try std.testing.expectEqualStrings(try std.mem.print(&buf, "{d}\n", .{generation}), g);
     }
 };
 
@@ -103,7 +103,7 @@ pub fn contains(haystack: []const u8, needle: []const u8) bool {
 }
 
 test "rebuild commit: labelle.lock is committed before the generation advances, and rolled back after (cli#474)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     var fx: Fixture = undefined;
     try fx.init(a);
@@ -171,7 +171,7 @@ test "rebuild commit: labelle.lock is committed before the generation advances, 
 }
 
 test "rebuild commit: a staged lock that cannot be committed fails the rebuild, which rolls back (cli#474)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     var fx: Fixture = undefined;
     try fx.init(a);
@@ -226,7 +226,7 @@ test "rebuild commit: a staged lock that cannot be committed fails the rebuild, 
 }
 
 test "rebuild commit: a cancel during the publication is honoured before the switch and before the commit (cli#474)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
     for ([_]bool{ false, true }) |at_switch| {
@@ -278,7 +278,7 @@ test "rebuild commit: a cancel during the publication is honoured before the swi
 }
 
 test "rebuild commit: a local provider's source edit is a session change; its build output is not (cli#474)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
     var fx: Fixture = undefined;
@@ -321,7 +321,7 @@ test "rebuild commit: a local provider's source edit is a session change; its bu
 }
 
 test "rebuild commit: the local providers outside the project are watched with it (cli#474)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
     var fx: Fixture = undefined;
@@ -407,7 +407,7 @@ fn freeRoots(a: std.mem.Allocator, roots: *std.ArrayList([]const u8)) void {
 }
 
 test "rebuild commit: nested local providers are walked once, so an inner edit rebuilds (cli#474)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
     var tmp = std.testing.tmpDir(.{});
@@ -454,7 +454,7 @@ test "rebuild commit: nested local providers are walked once, so an inner edit r
 }
 
 test "rebuild commit: a local provider containing the project is watched without the project (cli#474)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
     var tmp = std.testing.tmpDir(.{});
@@ -491,7 +491,7 @@ test "rebuild commit: a local provider containing the project is watched without
 }
 
 test "rebuild commit: a rollback restores an absent labelle.lock as absent (cli#474)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
     var fx: Fixture = undefined;
@@ -534,7 +534,7 @@ test "rebuild commit: a rollback restores an absent labelle.lock as absent (cli#
 }
 
 test "rebuild commit: a prebuild output inside an external local provider is ignored by its canonical walk (cli#476)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
     var tmp = std.testing.tmpDir(.{});
@@ -567,7 +567,7 @@ test "rebuild commit: a prebuild output inside an external local provider is ign
 }
 
 test "rebuild commit: a project reached through a link watches the providers beside its real path (cli#476)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest; // links need a privilege there
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest; // links need a privilege there
     const a = std.testing.allocator;
     const io = config.globalIo();
     var tmp = std.testing.tmpDir(.{});
@@ -594,7 +594,7 @@ test "rebuild commit: a project reached through a link watches the providers bes
 }
 
 test "rebuild commit: a newly declared provider whose manifest fails the replan is still watched (cli#476)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
     var fx: Fixture = undefined;
@@ -643,7 +643,7 @@ test "rebuild commit: a newly declared provider whose manifest fails the replan 
 }
 
 test "rebuild commit: a rollback leaves a labelle.lock another command rewrote meanwhile (cli#478)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     var fx: Fixture = undefined;
     try fx.init(a);
@@ -707,7 +707,7 @@ test "rebuild commit: a rollback leaves a labelle.lock another command rewrote m
 }
 
 test "rebuild commit: a local provider whose manifest is deleted stays watched, so recreating it rebuilds (cli#478)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
     var fx: Fixture = undefined;

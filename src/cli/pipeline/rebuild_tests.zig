@@ -25,7 +25,7 @@ test "watched rebuild gates the shader override after the before-generate hooks 
 
     // Production wiring: the default IS the cold pipeline's preflight,
     // not a copy of it.
-    const default_gate = std.meta.fieldInfo(RebuildCtx, .shader_preflight).defaultValue() orelse return error.TestUnexpectedResult;
+    const default_gate = @import("../util.zig").fieldDefault(RebuildCtx, "shader_preflight") orelse return error.TestUnexpectedResult;
     try std.testing.expect(default_gate == material_toolchain.preflight);
 
     const Fixture = struct {
@@ -114,7 +114,7 @@ test "watched rebuild runs the generate and build hook phases in order" {
     defer a.free(project);
 
     // Production wiring: the default runner IS the cold pipeline's.
-    const default_runner = std.meta.fieldInfo(RebuildCtx, .run_hook_phase).defaultValue() orelse return error.TestUnexpectedResult;
+    const default_runner = @import("../util.zig").fieldDefault(RebuildCtx, "run_hook_phase") orelse return error.TestUnexpectedResult;
     try std.testing.expect(default_runner == provider_hooks.runPhase);
 
     const Spy = struct {
@@ -352,7 +352,7 @@ test "watched rebuild replans the hook phases on every rebuild" {
     };
     defer ctx.deinit();
     // Production wiring: the default prebuild runner IS the cold one.
-    const default_prebuild = std.meta.fieldInfo(RebuildCtx, .run_prebuild).defaultValue() orelse return error.TestUnexpectedResult;
+    const default_prebuild = @import("../util.zig").fieldDefault(RebuildCtx, "run_prebuild") orelse return error.TestUnexpectedResult;
     try std.testing.expect(default_prebuild == prebuild.runAll);
 
     // Rebuild 1: replanned once; the FRESH plans ran, the startup plans

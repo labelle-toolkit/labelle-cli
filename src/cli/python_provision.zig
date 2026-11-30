@@ -23,7 +23,7 @@ const util = @import("util.zig");
 const asm_cache = @import("asm_cache.zig");
 const cache_publish = @import("cache_publish.zig");
 
-const is_windows = builtin.os.tag == .windows;
+const is_windows = builtin.target.os.tag == .windows;
 const path_sep: u8 = if (is_windows) ';' else ':';
 
 // Pinned python-build-standalone release (install_only = relocatable, includes
@@ -38,9 +38,9 @@ const PY_RELEASE = "20240814";
 const PyDist = struct { triple: []const u8, sha256: []const u8 };
 
 fn pyDist() ?PyDist {
-    return switch (builtin.os.tag) {
+    return switch (builtin.target.os.tag) {
         .windows => .{ .triple = "x86_64-pc-windows-msvc", .sha256 = "4c71d25731214b8a960d1d87510f24179d819249c5b434aaf7135818421b6215" },
-        .macos => switch (builtin.cpu.arch) {
+        .macos => switch (builtin.target.cpu.arch) {
             .aarch64 => .{ .triple = "aarch64-apple-darwin", .sha256 = "8760e908f25fdc8a01f4d1b101854ac047b4eacb723fb2593a168fb989c86eef" },
             .x86_64 => .{ .triple = "x86_64-apple-darwin", .sha256 = "76073305812c093ce840df9c4c17068aa69da8d951e7376ef48f43376986a13e" },
             else => null,
@@ -185,8 +185,7 @@ fn provisionInto(gpa: std.mem.Allocator) Result {
     defer cwd.deleteTree(io, staging) catch {};
     cwd.createDirPath(io, staging) catch return .failed;
 
-    const url = std.fmt.allocPrint(
-        a,
+    const url = a.print(
         "https://github.com/astral-sh/python-build-standalone/releases/download/" ++
             PY_RELEASE ++ "/cpython-" ++ PY_VERSION ++ "+" ++ PY_RELEASE ++ "-{s}-install_only.tar.gz",
         .{dist.triple},
@@ -287,7 +286,7 @@ pub fn autoWireEnv(gpa: std.mem.Allocator) void {
         const present = if (is_windows) util.windowsPathEql(seg, bin_dir) else std.mem.eql(u8, seg, bin_dir);
         if (present) return; // already present
     }
-    const new_path = std.fmt.allocPrint(a, "{s}{c}{s}", .{ bin_dir, path_sep, old_path }) catch return;
+    const new_path = a.print("{s}{c}{s}", .{ bin_dir, path_sep, old_path }) catch return;
     setPathEnv(a, new_path);
     std.debug.print("labelle: using provisioned Python ({s})\n", .{bin_dir});
 }
@@ -345,8 +344,8 @@ fn setEnvVar(a: std.mem.Allocator, name: []const u8, value: []const u8) void {
         const value_w = std.unicode.utf8ToUtf16LeAllocZ(a, value) catch return;
         _ = SetEnvironmentVariableW(name_w.ptr, value_w.ptr);
     } else {
-        const name_z = a.dupeZ(u8, name) catch return;
-        const value_z = a.dupeZ(u8, value) catch return;
+        const name_z = a.dupeSentinel(u8, name, 0) catch return;
+        const value_z = a.dupeSentinel(u8, value, 0) catch return;
         _ = setenv(name_z.ptr, value_z.ptr, 1);
     }
 }

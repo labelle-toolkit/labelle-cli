@@ -153,14 +153,14 @@ pub const SessionKey = struct {
         };
         const doc = try provider_github.parse(a, bytes, true);
         for (doc.providers) |pin| {
-            if (pin.matches(dep)) return std.fmt.allocPrint(a, "{s}@{s}#{s}", .{ pin.repo, pin.commit, pin.sha256 });
+            if (pin.matches(dep)) return a.print("{s}@{s}#{s}", .{ pin.repo, pin.commit, pin.sha256 });
         }
         return dep.repo;
     }
 
     /// `.labelle/<backend>_<target>`: the output location a key names.
     pub fn outputOf(a: std.mem.Allocator, backend: []const u8, target: []const u8) ![]const u8 {
-        const name = try std.fmt.allocPrint(a, "{s}_{s}", .{ backend, target });
+        const name = try a.print("{s}_{s}", .{ backend, target });
         return std.fs.path.join(a, &.{ ".labelle", name });
     }
 
@@ -341,7 +341,7 @@ fn settingsDigest(a: std.mem.Allocator, root: []const u8, cfg: project_config.Pr
         defer a.free(path);
         const bytes = std.Io.Dir.cwd().readFileAlloc(config.globalIo(), path, a, .limited(16 * 1024 * 1024)) catch |err| switch (err) {
             // A missing file is its own state: creating it is a change.
-            error.FileNotFound => return [_]u8{0} ** 32,
+            error.FileNotFound => return @splat(0),
             else => return err,
         };
         defer a.free(bytes);
@@ -394,7 +394,7 @@ test "session key: every field the replacement depends on is reported, the first
         }.f },
         .{ .what = "the provider source", .edit = struct {
             fn f(k: *SessionKey) void {
-                k.source = [_]u8{2} ** 32;
+                k.source = @splat(2);
             }
         }.f },
         .{ .what = "the provider contract version", .edit = struct {
@@ -444,7 +444,7 @@ test "session key: every field the replacement depends on is reported, the first
         }.f },
         .{ .what = "the replacement's settings", .edit = struct {
             fn f(k: *SessionKey) void {
-                k.settings = [_]u8{1} ** 32;
+                k.settings = @splat(1);
             }
         }.f },
         .{
@@ -529,7 +529,7 @@ test "session key: a remote provider's pin is the accepted lock entry, so a re-p
             var sha: [64]u8 = undefined;
             @memset(&sha, sha_digit);
             var buf: [512]u8 = undefined;
-            const text = try std.fmt.bufPrint(&buf, "{{\"schema_version\":1,\"providers\":[{{\"package\":\"pkg\",\"repo\":\"example/pkg\",\"version\":\"1.0.0\",\"commit\":\"1111111111111111111111111111111111111111\",\"sha256\":\"{s}\"}}]}}", .{&sha});
+            const text = try std.mem.print(&buf, "{{\"schema_version\":1,\"providers\":[{{\"package\":\"pkg\",\"repo\":\"example/pkg\",\"version\":\"1.0.0\",\"commit\":\"1111111111111111111111111111111111111111\",\"sha256\":\"{s}\"}}]}}", .{&sha});
             try dir.writeFile(config.globalIo(), .{ .sub_path = provider_github.lock_name, .data = text });
         }
     };

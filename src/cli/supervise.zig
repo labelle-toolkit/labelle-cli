@@ -28,7 +28,7 @@ const builtin = @import("builtin");
 const config = @import("config.zig");
 const project_lock = @import("project_lock.zig");
 
-const is_windows = builtin.os.tag == .windows;
+const is_windows = builtin.target.os.tag == .windows;
 
 /// The most children one group tracks at once. A rebuild runs one child at
 /// a time; the headroom covers helpers such as a relay.
@@ -40,17 +40,17 @@ pub threadlocal var current: ?*Group = null;
 
 /// Groups a stop signal reaches (`forwardAll`, `killAll`): attached for
 /// the life of a session. Read lock-free from a signal handler.
-var attached: [4]std.atomic.Value(usize) = [_]std.atomic.Value(usize){.init(0)} ** 4;
+var attached: [4]std.atomic.Value(usize) = @splat(.init(0));
 
 pub const Group = struct {
     /// POSIX: the pid of each registered child (it leads its own process
     /// group, so `-pid` is the group). Windows: its job object handle.
     /// Zero is a free slot.
-    slots: [max_children]std.atomic.Value(usize) = [_]std.atomic.Value(usize){.init(0)} ** max_children,
+    slots: [max_children]std.atomic.Value(usize) = @splat(.init(0)),
     /// Bumped each time a slot is taken: a `Handle` names one registration,
     /// so a kill aimed at a child already reaped never reaches the child
     /// registered in its slot since (cli#478). Guarded by `mutex`.
-    generations: [max_children]u64 = [_]u64{0} ** max_children,
+    generations: [max_children]u64 = @splat(0),
     cancelled: std.atomic.Value(bool) = .init(false),
     /// A stop forwarded to the group (`forward`), latched: `Stop` + 1, or
     /// 0. A child registered AFTER the stop arrived — while the session was
@@ -132,7 +132,7 @@ pub const Group = struct {
     /// Signal-handler safe: latch `sig`, then forward it to every
     /// registered tree.
     fn forward(self: *Group, sig: Stop) usize {
-        self.pending.store(@as(u8, @intFromEnum(sig)) + 1, .seq_cst);
+        self.pending.store(@as(u8, @backingInt(sig)) + 1, .seq_cst);
         var n: usize = 0;
         for (&self.slots) |*slot| {
             const id = slot.load(.seq_cst);
@@ -308,7 +308,7 @@ pub fn spawnIn(group_opt: ?*Group, io: std.Io, given: std.process.SpawnOptions) 
     if (latched != 0) {
         // On Windows an interrupt is the console event, which a child that
         // was not running then never saw: terminate its job instead.
-        const stop: Stop = @enumFromInt(latched - 1);
+        const stop: Stop = @fromBackingInt(@intCast(latched - 1));
         signalTree(id, if (is_windows and stop == .interrupt) .terminate else stop);
     }
     return .{ .child = child, .group = group, .slot = slot };
@@ -573,7 +573,7 @@ fn processGone(pid: u32) bool {
         defer _ = win.CloseHandle(h);
         return K.WaitForSingleObject(h, 0) == 0;
     }
-    return std.posix.system.kill(@intCast(pid), @enumFromInt(0)) != 0;
+    return std.posix.system.kill(@intCast(pid), @fromBackingInt(0)) != 0;
 }
 
 test "supervise: an unsupervised thread spawns exactly as before" {

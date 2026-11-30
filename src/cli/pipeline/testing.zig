@@ -35,7 +35,7 @@ pub fn okTool(a: std.mem.Allocator, dir: std.Io.Dir) ![:0]u8 {
 pub fn exitTool(a: std.mem.Allocator, dir: std.Io.Dir, name: []const u8, code: u8) ![:0]u8 {
     const io = @import("../config.zig").globalIo();
     var buf: [64]u8 = undefined;
-    const script = try std.fmt.bufPrint(&buf, "#!/bin/sh\nexit {d}\n", .{code});
+    const script = try std.mem.print(&buf, "#!/bin/sh\nexit {d}\n", .{code});
     try dir.writeFile(io, .{ .sub_path = name, .data = script, .flags = .{ .permissions = .executable_file } });
     return dir.realPathFileAlloc(io, name, a);
 }
@@ -53,7 +53,7 @@ fn fakeDescribe(arena: std.mem.Allocator, argv: []const []const u8) ?[]const u8 
     const path = std.fs.path.join(arena, &.{ argv[3], "project.labelle" }) catch return null;
     const text = std.Io.Dir.cwd().readFileAlloc(config.globalIo(), path, arena, .limited(1 << 20)) catch return null;
     const backend: []const u8 = if (std.mem.indexOf(u8, text, ".backend = .null") != null) "null" else "probe";
-    return std.fmt.allocPrint(arena,
+    return arena.print(
         \\{{"schema":"labelle.describe/v1","target":"{s}","target_dir":".labelle/{s}_{s}","backend":{{"name":"{s}","id":null,"repo":null,"version":null,"local_path":null}},"asset_format":"png","supported":true}}
     , .{ argv[5], backend, argv[5], backend }) catch null;
 }

@@ -13,7 +13,7 @@ const uniqueName = files_mod.uniqueName;
 
 pub fn archivePath(a: std.mem.Allocator, pin: Pin) ![]const u8 {
     try pin.validate();
-    return std.fs.path.join(a, &.{ try cacheRoot(a), "provider-archives", try std.fmt.allocPrint(a, "{s}.tar.gz", .{pin.sha256}) });
+    return std.fs.path.join(a, &.{ try cacheRoot(a), "provider-archives", try a.print("{s}.tar.gz", .{pin.sha256}) });
 }
 
 /// The compressed size bound of every provider archive read or download.
@@ -23,7 +23,7 @@ pub fn download(a: std.mem.Allocator, url: []const u8, dest: []const u8, max_siz
     const result = try util.runCmd(a, &.{
         "curl",     "--fail",     "--silent",      "--show-error",   "--location",
         "--proto",  "=https",     "--proto-redir", "=https",         "--connect-timeout",
-        "30",       "--max-time", "180",           "--max-filesize", try std.fmt.allocPrint(a, "{d}", .{max_size}),
+        "30",       "--max-time", "180",           "--max-filesize", try a.print("{d}", .{max_size}),
         "--output", dest,         url,
     });
     if (result.term != .exited or result.term.exited != 0) {

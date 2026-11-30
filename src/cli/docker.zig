@@ -9,13 +9,13 @@ const config = @import("config.zig");
 
 const ZIG_VERSION = "0.16.0";
 
-const host_arch = switch (builtin.cpu.arch) {
+const host_arch = switch (builtin.target.cpu.arch) {
     .aarch64 => "aarch64",
     .x86_64 => "x86_64",
     else => @compileError("unsupported architecture for docker builds"),
 };
 
-const host_target = host_arch ++ "-" ++ @tagName(builtin.os.tag);
+const host_target = host_arch ++ "-" ++ @tagName(builtin.target.os.tag);
 
 // Download Zig from ziglang.org directly into the container.
 const install_zig = "apt-get update -qq > /dev/null && " ++
@@ -195,7 +195,7 @@ pub fn runBuild(allocator: std.mem.Allocator, target_dir: []const u8, target_ove
     const parent = std.fs.path.dirname(abs_target) orelse return error.InvalidPath;
     const subdir = std.fs.path.basename(abs_target);
 
-    const labelle_vol = try std.fmt.allocPrint(allocator, "{s}:/labelle", .{parent});
+    const labelle_vol = try allocator.print("{s}:/labelle", .{parent});
     defer allocator.free(labelle_vol);
 
     // Build the zig command with -Dtarget and optional -Doptimize flags.
@@ -205,18 +205,17 @@ pub fn runBuild(allocator: std.mem.Allocator, target_dir: []const u8, target_ove
     const effective_target: []const u8 = sanitized_target orelse host_target;
 
     const optimize_part = if (optimize) |opt|
-        try std.fmt.allocPrint(allocator, " -Doptimize={s}", .{opt})
+        try allocator.print(" -Doptimize={s}", .{opt})
     else
         null;
     defer if (optimize_part) |o| allocator.free(o);
 
-    const effective_cmd = try std.fmt.allocPrint(allocator, "zig build -Dtarget={s}{s}", .{ effective_target, optimize_part orelse "" });
+    const effective_cmd = try allocator.print("zig build -Dtarget={s}{s}", .{ effective_target, optimize_part orelse "" });
     defer allocator.free(effective_cmd);
 
     // Fix fingerprint: run build once to get the error, patch if needed, then build for real.
     // Only re-runs the build if a fingerprint was actually found and patched.
-    const script = try std.fmt.allocPrint(
-        allocator,
+    const script = try allocator.print(
         "{s} && cd /labelle/{s} && " ++
             "BUILD_OUT=$({s} 2>&1 || true) && " ++
             "FP=$(echo \"$BUILD_OUT\" | grep 'use this value:' | head -1 | sed 's/.*use this value: //') && " ++
@@ -229,7 +228,7 @@ pub fn runBuild(allocator: std.mem.Allocator, target_dir: []const u8, target_ove
     // Share the host Zig cache for pre-fetched packages.
     if (zigCacheDir(allocator)) |cache_dir| {
         defer allocator.free(cache_dir);
-        const cache_vol = try std.fmt.allocPrint(allocator, "{s}:/root/.cache/zig", .{cache_dir});
+        const cache_vol = try allocator.print("{s}:/root/.cache/zig", .{cache_dir});
         defer allocator.free(cache_vol);
 
         return spawnAndWait(allocator, &.{ "docker", "run", "--rm", "-v", labelle_vol, "-v", cache_vol, "ubuntu:24.04", "bash", "-c", script });
@@ -252,11 +251,11 @@ fn spawnAndWait(allocator: std.mem.Allocator, argv: []const []const u8) !u8 {
     return switch (term) {
         .exited => |code| code,
         .signal => |sig| {
-            std.debug.print("labelle: docker killed by signal {d}\n", .{@intFromEnum(sig)});
+            std.debug.print("labelle: docker killed by signal {d}\n", .{@backingInt(sig)});
             return 1;
         },
         .stopped => |sig| {
-            std.debug.print("labelle: docker stopped by signal {d}\n", .{@intFromEnum(sig)});
+            std.debug.print("labelle: docker stopped by signal {d}\n", .{@backingInt(sig)});
             return 1;
         },
         .unknown => |val| {

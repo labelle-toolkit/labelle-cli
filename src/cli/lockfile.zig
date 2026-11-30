@@ -241,16 +241,14 @@ fn readGuiManifestName(allocator: std.mem.Allocator, plugin_dir: []const u8) ?[]
     };
     defer allocator.free(raw);
 
-    const raw_z = allocator.dupeZ(u8, raw) catch return null;
+    const raw_z = allocator.dupeSentinel(u8, raw, 0) catch return null;
     defer allocator.free(raw_z);
 
-    const manifest = std.zon.parse.fromSliceAlloc(
-        GuiManifestName,
-        allocator,
-        raw_z,
-        null,
-        .{ .ignore_unknown_fields = true },
-    ) catch |err| {
+    // Zig 0.17's ZON parser allocates the value in an arena and has no
+    // per-value free, so the parse gets a scratch arena of its own.
+    var zon_arena = std.heap.ArenaAllocator.init(allocator);
+    defer zon_arena.deinit();
+    const manifest = @import("util.zig").parseZon(GuiManifestName, zon_arena.allocator(), raw_z, .{ .ignore_unknown_fields = true }) catch |err| {
         // The manifest file exists but won't parse — warn so the
         // fallback name in labelle.lock is not silently misleading.
         std.debug.print(
@@ -259,7 +257,6 @@ fn readGuiManifestName(allocator: std.mem.Allocator, plugin_dir: []const u8) ?[]
         );
         return null;
     };
-    defer std.zon.parse.free(allocator, manifest);
 
     if (manifest.name.len == 0) {
         std.debug.print(
@@ -625,8 +622,7 @@ test "lockCliVersion: only the top-level field counts" {
 /// return the dir path the gate should be pointed at (cwd-relative, the
 /// same shape the other tmp-dir tests here use). Caller frees.
 fn stampedLockDir(alloc: std.mem.Allocator, tmp: *std.testing.TmpDir, version: []const u8) ![]u8 {
-    const body = try std.fmt.allocPrint(
-        alloc,
+    const body = try alloc.print(
         "// labelle.lock — resolved dependency versions\n.{{\n    .cli_version = \"{s}\",\n    .resolved = .{{}},\n}}\n",
         .{version},
     );

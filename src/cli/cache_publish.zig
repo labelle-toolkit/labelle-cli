@@ -36,7 +36,7 @@ const util = @import("util.zig");
 /// make staging names readable and unique across processes; the random part
 /// keeps them unique across threads of one process.
 pub fn processId() u64 {
-    return switch (builtin.os.tag) {
+    return switch (builtin.target.os.tag) {
         .windows => std.os.windows.GetCurrentProcessId(),
         .linux => @intCast(std.os.linux.getpid()),
         else => if (builtin.link_libc) @intCast(std.c.getpid()) else 0,
@@ -49,7 +49,7 @@ pub fn processId() u64 {
 pub fn tempSibling(a: std.mem.Allocator, dest: []const u8, tag: []const u8) ![]u8 {
     var random: [8]u8 = undefined;
     config.globalIo().random(&random);
-    return std.fmt.allocPrint(a, "{s}.{s}-{d}-{s}", .{
+    return a.print("{s}.{s}-{d}-{s}", .{
         std.mem.trimEnd(u8, dest, "/\\"),
         tag,
         processId(),
@@ -76,7 +76,7 @@ pub const InstallLock = struct {
     pub fn acquire(a: std.mem.Allocator, dest: []const u8) !InstallLock {
         const io = config.globalIo();
         const cwd = std.Io.Dir.cwd();
-        const lock_path = try std.fmt.allocPrint(a, "{s}.lock", .{std.mem.trimEnd(u8, dest, "/\\")});
+        const lock_path = try a.print("{s}.lock", .{std.mem.trimEnd(u8, dest, "/\\")});
         defer a.free(lock_path);
         if (std.fs.path.dirname(lock_path)) |dir| try cwd.createDirPath(io, dir);
         const file = cwd.createFile(io, lock_path, .{ .truncate = false, .lock = .exclusive }) catch |err| {
@@ -206,7 +206,7 @@ test "tempSibling: same directory, tagged, pid-stamped and unique per call" {
     try testing.expect(!std.mem.eql(u8, one, two));
     try testing.expectEqualStrings(std.fs.path.dirname(dest).?, std.fs.path.dirname(one).?);
     try testing.expect(std.mem.startsWith(u8, one, dest));
-    const pid = try std.fmt.allocPrint(a, ".tmp-{d}-", .{processId()});
+    const pid = try a.print(".tmp-{d}-", .{processId()});
     defer a.free(pid);
     try testing.expect(std.mem.indexOf(u8, one, pid) != null);
     try testing.expect(isSiblingName(std.fs.path.basename(one), "labelle-assembler"));
@@ -214,7 +214,7 @@ test "tempSibling: same directory, tagged, pid-stamped and unique per call" {
     try testing.expect(!isSiblingName("labelle-assembler.lock", "labelle-assembler"));
 
     // A trailing separator on a directory destination does not leak in.
-    const dir_dest = try std.fmt.allocPrint(a, "{s}{c}", .{ std.fs.path.dirname(dest).?, std.fs.path.sep });
+    const dir_dest = try a.print("{s}{c}", .{ std.fs.path.dirname(dest).?, std.fs.path.sep });
     defer a.free(dir_dest);
     const staged_dir = try tempSibling(a, dir_dest, "stale");
     defer a.free(staged_dir);
@@ -274,7 +274,7 @@ test "publishDir: publishes, keeps a valid tree, replaces a partial leftover" {
     const HasTool = struct {
         pub fn valid(_: @This(), dir: []const u8) bool {
             var buf: [1024]u8 = undefined;
-            const p = std.fmt.bufPrint(&buf, "{s}{c}bin{c}tool", .{ dir, std.fs.path.sep, std.fs.path.sep }) catch return false;
+            const p = std.mem.print(&buf, "{s}{c}bin{c}tool", .{ dir, std.fs.path.sep, std.fs.path.sep }) catch return false;
             return util.fileExists(p);
         }
     };

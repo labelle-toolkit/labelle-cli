@@ -151,7 +151,7 @@ fn handleToolchainCmd(allocator: std.mem.Allocator, cmd_args: []const []const u8
 const usage_error: u8 = 2;
 
 pub fn main(proc_init: std.process.Init) !u8 {
-    var gpa = std.heap.DebugAllocator(.{}){};
+    var gpa: std.heap.SafeAllocator = .init(std.heap.page_allocator, .{});
     defer _ = gpa.deinit();
     const allocator = gpa.allocator();
 

@@ -28,7 +28,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const asm_cache = @import("asm_cache.zig");
 
-const is_windows = builtin.os.tag == .windows;
+const is_windows = builtin.target.os.tag == .windows;
 
 /// Subdirectory of the cache root that holds managed Zig toolchains.
 ///

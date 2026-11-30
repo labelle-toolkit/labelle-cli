@@ -555,7 +555,7 @@ test "watchIgnorePath: roots a declared output the way the walk builds paths" {
     // under test (a leading `./` must still match the walked path) is
     // separator-agnostic, and the tree-level test above covers it on
     // every platform.
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const alloc = std.testing.allocator;
 
     const plain = try watchIgnorePath(alloc, "/proj", "assets/out.png");
@@ -658,7 +658,7 @@ test "entryKind: a kind the listing reports as .unknown is resolved without foll
     defer tmp.cleanup();
     try tmp.dir.createDirPath(io, "sub");
     try tmp.dir.writeFile(io, .{ .sub_path = "file.txt", .data = "x" });
-    const links = builtin.os.tag != .windows; // links need a privilege there
+    const links = builtin.target.os.tag != .windows; // links need a privilege there
     if (links) try tmp.dir.symLink(io, "sub", "link", .{ .is_directory = true });
     // Reported kinds pass through untouched.
     try std.testing.expectEqual(std.Io.File.Kind.file, try entryKind(io, tmp.dir, .{ .name = "sub", .kind = .file, .inode = 0 }));
@@ -669,7 +669,7 @@ test "entryKind: a kind the listing reports as .unknown is resolved without foll
 }
 
 test "computeSignature: a directory swapped for a link mid-walk is not followed (cli#476)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest; // links need a privilege there
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest; // links need a privilege there
     const io = config.globalIo();
     const alloc = std.testing.allocator;
     var tmp = std.testing.tmpDir(.{});

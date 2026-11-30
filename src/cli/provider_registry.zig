@@ -350,8 +350,8 @@ fn addUnique(a: std.mem.Allocator, list: *std.ArrayList([]const u8), name: []con
     try list.append(a, name);
 }
 
-const commit_a = "1" ** 40;
-const hash_a = "a" ** 64;
+const commit_a = &@as([40]u8, @splat('1'));
+const hash_a = &@as([64]u8, @splat('a'));
 
 inline fn testRecord(comptime package: []const u8, comptime version: []const u8, comptime namespace: []const u8, comptime targets: []const u8) []const u8 {
     return "{\"package\":\"" ++ package ++ "\",\"repo\":\"owner/" ++ package ++ "\",\"version\":\"" ++ version ++

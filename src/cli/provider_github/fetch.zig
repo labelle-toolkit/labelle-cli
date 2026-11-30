@@ -231,7 +231,7 @@ const Fixture = struct {
 
     /// A pin over `bytes`, served by the fake codeload at its archive URL.
     fn pin(a: std.mem.Allocator, package: []const u8, commit_digit: u8, bytes: []const u8) !Pin {
-        return .{ .package = package, .repo = try std.fmt.allocPrint(a, "example/{s}", .{package}), .version = "1.0.0", .commit = try a.dupe(u8, &([_]u8{commit_digit} ** 40)), .sha256 = try files.sha256Hex(a, bytes) };
+        return .{ .package = package, .repo = try a.print("example/{s}", .{package}), .version = "1.0.0", .commit = try a.dupe(u8, &@as([40]u8, @splat(commit_digit))), .sha256 = try files.sha256Hex(a, bytes) };
     }
 
     fn serve(a: std.mem.Allocator, p: Pin, bytes: []const u8) !void {

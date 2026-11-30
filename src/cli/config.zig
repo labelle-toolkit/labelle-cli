@@ -86,7 +86,7 @@ fn readProjectConfigImpl(allocator: std.mem.Allocator, project_dir: []const u8, 
     };
     defer allocator.free(source_raw);
 
-    const source = try allocator.dupeZ(u8, source_raw);
+    const source = try allocator.dupeSentinel(u8, source_raw, 0);
     defer allocator.free(source);
 
     // `ignore_unknown_fields`: the CLI's `project_config.ProjectConfig`
@@ -95,9 +95,7 @@ fn readProjectConfigImpl(allocator: std.mem.Allocator, project_dir: []const u8, 
     // mirror — without this, a newer project.labelle would fail to parse
     // and break the CLI for no good reason.
     try @import("provider_settings.zig").validateProject(allocator, source, if (verbose) labelle_path else null);
-    var cfg = std.zon.parse.fromSliceAlloc(project_config.ProjectConfig, allocator, source, null, .{
-        .ignore_unknown_fields = true,
-    }) catch |err| {
+    var cfg = @import("util.zig").parseZon(project_config.ProjectConfig, allocator, source, .{ .ignore_unknown_fields = true }) catch |err| {
         if (verbose) std.debug.print("labelle: could not parse '{s}': {any}\n", .{ labelle_path, err });
         return error.ParseError;
     };

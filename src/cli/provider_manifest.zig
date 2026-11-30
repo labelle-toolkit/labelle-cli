@@ -142,38 +142,38 @@ pub fn splitHookRef(ref: []const u8) ?HookRef {
 
 /// The stable hook identity of contract §6.
 pub fn qualifiedId(a: std.mem.Allocator, package: []const u8, id: []const u8) ![]const u8 {
-    return std.fmt.allocPrint(a, "{s}/{s}", .{ package, id });
+    return a.print("{s}/{s}", .{ package, id });
 }
 
 /// Arena-owned result. Unknown top-level runtime fields are ignored, but every
 /// selected field is parsed with ignore_unknown_fields=false (including children).
 pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Manifest {
-    const source = try allocator.dupeZ(u8, bytes);
+    const source = try allocator.dupeSentinel(u8, bytes, 0);
     defer allocator.free(source);
-    var ast = try std.zig.Ast.parse(allocator, source, .zon);
+    var ast = try std.zig.Ast.parse(allocator, source, .{ .mode = .zon });
     defer ast.deinit(allocator);
     if (ast.errors.len != 0) return error.InvalidManifest;
     try rejectRepeatedFields(ast);
     var zoir = try std.zig.ZonGen.generate(allocator, ast, .{ .parse_str_lits = false });
     defer zoir.deinit(allocator);
     if (zoir.hasCompileErrors()) return error.InvalidManifest;
-    const fields = switch (std.zig.Zoir.Node.Index.root.get(zoir)) {
+    const fields = switch (std.zig.Zoir.Node.Index.root.get(&zoir)) {
         .struct_literal => |fields| fields,
         else => return error.InvalidManifest,
     };
     var result: Manifest = .{};
     for (fields.names, 0..) |name, i| {
-        inline for (std.meta.fields(Manifest)) |field| {
-            if (std.mem.eql(u8, name.get(zoir), field.name)) {
-                @field(result, field.name) = try std.zon.parse.fromZoirNodeAlloc(
-                    field.type,
-                    allocator,
-                    ast,
-                    zoir,
-                    fields.vals.at(@intCast(i)),
-                    null,
-                    .{},
-                );
+        const manifest_info = @typeInfo(Manifest).@"struct";
+        inline for (manifest_info.field_names, manifest_info.field_types) |field_name, field_type| {
+            if (std.mem.eql(u8, name.get(&zoir), field_name)) {
+                var diagnostics: std.zon.parse.Diagnostics = undefined;
+                @field(result, field_name) = try std.zon.parse.fromZoir(field_type, .{
+                    .arena = allocator,
+                    .ast = &ast,
+                    .zoir = &zoir,
+                    .node = fields.vals.at(@intCast(i)),
+                    .diagnostics = &diagnostics,
+                });
             }
         }
     }
@@ -220,7 +220,7 @@ test "provider manifest: strict records, negotiation, defaults and runtime exten
 }
 
 fn hookManifest(a: std.mem.Allocator, targets: []const u8, hooks: []const u8) ![]const u8 {
-    return std.fmt.allocPrint(a, ".{{ .name = \"fixture\", .manifest_version = 2, .command_contract = \">=1.0.0 <2.0.0\", .targets = .{{ {s} }}, .hooks = .{{ {s} }} }}", .{ targets, hooks });
+    return a.print(".{{ .name = \"fixture\", .manifest_version = 2, .command_contract = \">=1.0.0 <2.0.0\", .targets = .{{ {s} }}, .hooks = .{{ {s} }} }}", .{ targets, hooks });
 }
 
 test "provider manifest: replace hooks need an owned target; before/after attach anywhere" {
@@ -254,12 +254,12 @@ test "provider manifest: a declared or hooked target is never a Windows reserved
     // Identifier-shaped, so only the device rule can refuse them.
     for ([_][]const u8{ "con", "nul", "prn", "aux", "com1", "lpt9" }) |device| {
         try std.testing.expect(contract.identifier(device));
-        const declared = try std.fmt.allocPrint(a, "\"{s}\"", .{device});
+        const declared = try a.print("\"{s}\"", .{device});
         try std.testing.expectError(error.ReservedDeviceTarget, parse(a, try hookManifest(a, declared, "")));
         // Alongside a legitimate target, and as a hook target (any phase).
-        const mixed = try std.fmt.allocPrint(a, "\"probe-target\", \"{s}\"", .{device});
+        const mixed = try a.print("\"probe-target\", \"{s}\"", .{device});
         try std.testing.expectError(error.ReservedDeviceTarget, parse(a, try hookManifest(a, mixed, "")));
-        const hook = try std.fmt.allocPrint(a, ".{{ .id = \"pack\", .step = .bundle, .target = \"{s}\", .when = .before, .build_step = \"tool\", .executable = \"bin/tool\" }}", .{device});
+        const hook = try a.print(".{{ .id = \"pack\", .step = .bundle, .target = \"{s}\", .when = .before, .build_step = \"tool\", .executable = \"bin/tool\" }}", .{device});
         try std.testing.expectError(error.ReservedDeviceTarget, parse(a, try hookManifest(a, "", hook)));
     }
     // Near misses stay valid targets.
@@ -297,8 +297,8 @@ test "provider manifest: hook steps are limited to the four contract steps" {
     defer arena.deinit();
     const a = arena.allocator();
     const hook = ".{ .id = \"pack\", .step = .{s}, .target = \"desktop\", .when = .before, .build_step = \"tool\", .executable = \"bin/tool\" }";
-    inline for (std.meta.fields(contract.Step)) |step| {
-        const ok = try std.mem.replaceOwned(u8, a, hook, "{s}", step.name);
+    inline for (@typeInfo(contract.Step).@"enum".field_names) |step_name| {
+        const ok = try std.mem.replaceOwned(u8, a, hook, "{s}", step_name);
         _ = try parse(a, try hookManifest(a, "", ok));
     }
     // There is no separate package lifecycle step (contract §1).
@@ -320,7 +320,7 @@ test "provider manifest: a repeated top-level field is rejected, never last-wins
         ".manifest_version = 2",
         ".commands = .{ .{ .name = \"doctor\", .build_step = \"tool\", .executable = \"bin/doctor\", .help = \"Inspect\" } }",
     }) |decl| {
-        const repeated = try std.mem.replaceOwned(u8, a, good, decl, try std.fmt.allocPrint(a, "{s}, {s}", .{ decl, decl }));
+        const repeated = try std.mem.replaceOwned(u8, a, good, decl, try a.print("{s}, {s}", .{ decl, decl }));
         try std.testing.expect(!std.mem.eql(u8, good, repeated));
         try std.testing.expectError(error.DuplicateManifestField, parse(a, repeated));
     }
@@ -367,19 +367,19 @@ test "provider manifest: target defaults belong to the target's owner, once per 
     defer arena.deinit();
     const a = arena.allocator();
     const base = ".{{ .name = \"fixture\", .manifest_version = 2, .command_contract = \">=1.0.0 <2.0.0\", .targets = .{{ {s} }}, .target_defaults = .{{ {s} }} }}";
-    const owned = try parse(a, try std.fmt.allocPrint(a, base, .{ "\"probe-target\"", ".{ .target = \"probe-target\", .optimize = .ReleaseSafe }" }));
+    const owned = try parse(a, try a.print(base, .{ "\"probe-target\"", ".{ .target = \"probe-target\", .optimize = .ReleaseSafe }" }));
     try std.testing.expectEqual(contract.Optimize.ReleaseSafe, owned.defaultOptimize("probe-target").?);
     try std.testing.expect(owned.defaultOptimize("desktop") == null);
     // A defaults-only manifest is still a provider manifest.
     try std.testing.expect(owned.isProvider());
     // Someone else's target, including core's `desktop`: refused.
-    try std.testing.expectError(error.TargetDefaultRequiresOwnedTarget, parse(a, try std.fmt.allocPrint(a, base, .{ "\"probe-target\"", ".{ .target = \"other\", .optimize = .ReleaseSafe }" })));
-    try std.testing.expectError(error.TargetDefaultRequiresOwnedTarget, parse(a, try std.fmt.allocPrint(a, base, .{ "", ".{ .target = \"desktop\", .optimize = .ReleaseFast }" })));
+    try std.testing.expectError(error.TargetDefaultRequiresOwnedTarget, parse(a, try a.print(base, .{ "\"probe-target\"", ".{ .target = \"other\", .optimize = .ReleaseSafe }" })));
+    try std.testing.expectError(error.TargetDefaultRequiresOwnedTarget, parse(a, try a.print(base, .{ "", ".{ .target = \"desktop\", .optimize = .ReleaseFast }" })));
     // Two defaults for one target, even agreeing: refused.
-    try std.testing.expectError(error.DuplicateTargetDefault, parse(a, try std.fmt.allocPrint(a, base, .{ "\"probe-target\"", ".{ .target = \"probe-target\", .optimize = .ReleaseSafe }, .{ .target = \"probe-target\", .optimize = .ReleaseSafe }" })));
+    try std.testing.expectError(error.DuplicateTargetDefault, parse(a, try a.print(base, .{ "\"probe-target\"", ".{ .target = \"probe-target\", .optimize = .ReleaseSafe }, .{ .target = \"probe-target\", .optimize = .ReleaseSafe }" })));
     // Strict records: an unknown field or mode is a parse error.
-    try std.testing.expectError(error.ParseZon, parse(a, try std.fmt.allocPrint(a, base, .{ "\"probe-target\"", ".{ .target = \"probe-target\", .optimize = .ReleaseSafe, .typo = 1 }" })));
-    try std.testing.expectError(error.ParseZon, parse(a, try std.fmt.allocPrint(a, base, .{ "\"probe-target\"", ".{ .target = \"probe-target\", .optimize = .Fastest }" })));
+    try std.testing.expectError(error.ParseZon, parse(a, try a.print(base, .{ "\"probe-target\"", ".{ .target = \"probe-target\", .optimize = .ReleaseSafe, .typo = 1 }" })));
+    try std.testing.expectError(error.ParseZon, parse(a, try a.print(base, .{ "\"probe-target\"", ".{ .target = \"probe-target\", .optimize = .Fastest }" })));
 }
 
 test "provider manifest: .watch is declared only on a run replacement" {

@@ -133,7 +133,7 @@ pub fn launch(
                 try extras.append(allocator, .{ .key = "LABELLE_HEADLESS_UNCAPPED", .value = "1" });
             }
             if (parsed_args.headless_ticks) |n| {
-                const ticks_str = try std.fmt.bufPrint(&ticks_buf, "{d}", .{n});
+                const ticks_str = try std.mem.print(&ticks_buf, "{d}", .{n});
                 try extras.append(allocator, .{ .key = "LABELLE_HEADLESS_TICKS", .value = ticks_str });
             }
         }
@@ -220,10 +220,10 @@ pub fn launch(
         // assembler emits `<name>.exe`, so a suffix-less probe never
         // matches and would wrongly fall back to the legacy `game` name,
         // then fail to launch with FileNotFound (cli#309).
-        const exe_suffix = if (builtin.os.tag == .windows) ".exe" else "";
+        const exe_suffix = if (builtin.target.os.tag == .windows) ".exe" else "";
         const sanitized = try util.sanitizeExeName(allocator, parsed.name);
         defer allocator.free(sanitized);
-        const sanitized_exe = try std.fmt.allocPrint(allocator, "{s}{s}", .{ sanitized, exe_suffix });
+        const sanitized_exe = try allocator.print("{s}{s}", .{ sanitized, exe_suffix });
         defer allocator.free(sanitized_exe);
         const sanitized_full = try std.fs.path.join(allocator, &.{ target_dir, "zig-out", "bin", sanitized_exe });
         defer allocator.free(sanitized_full);
@@ -282,13 +282,13 @@ fn formatDuration(buf: []u8, ns: u64) []const u8 {
     const mins = secs / 60;
     const rem = secs % 60;
     return (if (secs == 0)
-        std.fmt.bufPrint(buf, "{d}ms", .{ns / std.time.ns_per_ms})
+        std.mem.print(buf, "{d}ms", .{ns / std.time.ns_per_ms})
     else if (mins > 0 and rem > 0)
-        std.fmt.bufPrint(buf, "{d}m{d}s", .{ mins, rem })
+        std.mem.print(buf, "{d}m{d}s", .{ mins, rem })
     else if (mins > 0)
-        std.fmt.bufPrint(buf, "{d}m", .{mins})
+        std.mem.print(buf, "{d}m", .{mins})
     else
-        std.fmt.bufPrint(buf, "{d}s", .{secs})) catch "?";
+        std.mem.print(buf, "{d}s", .{secs})) catch "?";
 }
 
 test "pipeline: run durations format as the notices print them" {

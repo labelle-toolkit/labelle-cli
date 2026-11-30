@@ -84,10 +84,10 @@ pub const Fixture = struct {
     pub fn write(fx: *Fixture, spec: Spec) !void {
         const io = config.globalIo();
         var buf: [4096]u8 = undefined;
-        const manifest = try std.fmt.bufPrint(&buf, ".{{ .name = \"pkg\", .manifest_version = 2, .command_contract = \"{s}\", .targets = .{{ \"{s}\" }}, .target_defaults = .{{ {s} }}, .hooks = .{{ .{{ .id = \"serve\", .step = .run, .target = \"{s}\", .when = .replace, .build_step = \"tool\", .executable = \"bin/tool\", .watch = true }}, {s} }} }}", .{ spec.contract, target, spec.defaults, target, spec.hooks });
+        const manifest = try std.mem.print(&buf, ".{{ .name = \"pkg\", .manifest_version = 2, .command_contract = \"{s}\", .targets = .{{ \"{s}\" }}, .target_defaults = .{{ {s} }}, .hooks = .{{ .{{ .id = \"serve\", .step = .run, .target = \"{s}\", .when = .replace, .build_step = \"tool\", .executable = \"bin/tool\", .watch = true }}, {s} }} }}", .{ spec.contract, target, spec.defaults, target, spec.hooks });
         try fx.tmp.dir.writeFile(io, .{ .sub_path = "pkg/plugin.labelle", .data = manifest });
         var pbuf: [2048]u8 = undefined;
-        const proj = try std.fmt.bufPrint(&pbuf, ".{{ .name = \"game\", .plugins = .{{ .{{ .name = \"pkg\", .repo = \"local:../pkg\", .version = \"{s}\" }} }}{s} }}", .{ spec.version, spec.project_extra });
+        const proj = try std.mem.print(&pbuf, ".{{ .name = \"game\", .plugins = .{{ .{{ .name = \"pkg\", .repo = \"local:../pkg\", .version = \"{s}\" }} }}{s} }}", .{ spec.version, spec.project_extra });
         try fx.tmp.dir.writeFile(io, .{ .sub_path = "project/project.labelle", .data = proj });
     }
 
@@ -199,7 +199,7 @@ pub fn rebuildCtx(fx: *Fixture, site: *provider_hooks.Site, replan: *Replanner, 
 }
 
 test "rebuild transaction: a failure after the replan restores every replanned piece of state (cli#469)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     var fx: Fixture = undefined;
     try fx.init(a);
@@ -266,7 +266,7 @@ test "rebuild transaction: a failure after the replan restores every replanned p
 }
 
 test "rebuild transaction: publication happens only after the after-build hooks, never after a failure" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     var fx: Fixture = undefined;
     try fx.init(a);
@@ -306,7 +306,7 @@ test "rebuild transaction: publication happens only after the after-build hooks,
 }
 
 test "rebuild transaction: an edited prebuild step runs in the rebuild that sees it, and swaps the ignore set (cli#463)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     var fx: Fixture = undefined;
     try fx.init(a);
@@ -353,7 +353,7 @@ test "rebuild transaction: an edited prebuild step runs in the rebuild that sees
 }
 
 test "rebuild transaction: a change the running replacement depends on publishes nothing" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     var fx: Fixture = undefined;
     try fx.init(a);
@@ -403,7 +403,7 @@ test "rebuild transaction: a change the running replacement depends on publishes
         if (i == 3) {
             // Rewrite the manifest's replacement without `.watch`.
             var buf: [1024]u8 = undefined;
-            const manifest = try std.fmt.bufPrint(&buf, ".{{ .name = \"pkg\", .manifest_version = 2, .command_contract = \">=1.0.0 <2.0.0\", .targets = .{{ \"{s}\" }}, .hooks = .{{ .{{ .id = \"serve\", .step = .run, .target = \"{s}\", .when = .replace, .build_step = \"tool\", .executable = \"bin/tool\" }} }} }}", .{ target, target });
+            const manifest = try std.mem.print(&buf, ".{{ .name = \"pkg\", .manifest_version = 2, .command_contract = \">=1.0.0 <2.0.0\", .targets = .{{ \"{s}\" }}, .hooks = .{{ .{{ .id = \"serve\", .step = .run, .target = \"{s}\", .when = .replace, .build_step = \"tool\", .executable = \"bin/tool\" }} }} }}", .{ target, target });
             try fx.tmp.dir.writeFile(config.globalIo(), .{ .sub_path = "pkg/plugin.labelle", .data = manifest });
         }
         Steps.runs = 0;
@@ -440,7 +440,7 @@ fn rebuildOnThread(ctx: *RebuildCtx, ok: *bool) void {
 }
 
 test "rebuild transaction: cancelling reaps the in-flight child — provisioning, compile, after-build — and publishes nothing" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
     const exe = @import("test_fixtures").child_exe;
@@ -487,7 +487,7 @@ test "rebuild transaction: cancelling reaps the in-flight child — provisioning
 }
 
 test "rebuild transaction: an edited project's lock is staged privately and committed only with the rebuild" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     var fx: Fixture = undefined;
     try fx.init(a);
@@ -559,13 +559,13 @@ test "rebuild transaction: an edited project's lock is staged privately and comm
 }
 
 test "rebuild transaction: a rebuild runs the cold pipeline's pre-passes and prebuild Python wiring on the re-read project" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
     // Production wiring: the defaults ARE the cold pipeline's functions.
-    const default_prepass = std.meta.fieldInfo(RebuildCtx, .run_prepasses).defaultValue() orelse return error.TestUnexpectedResult;
+    const default_prepass = @import("../util.zig").fieldDefault(RebuildCtx, "run_prepasses") orelse return error.TestUnexpectedResult;
     try std.testing.expect(default_prepass == @import("generate.zig").corePrepasses);
-    const default_wire = std.meta.fieldInfo(RebuildCtx, .wire_prebuild_env).defaultValue() orelse return error.TestUnexpectedResult;
+    const default_wire = @import("../util.zig").fieldDefault(RebuildCtx, "wire_prebuild_env") orelse return error.TestUnexpectedResult;
     try std.testing.expect(default_wire == @import("install.zig").wirePrebuildPython);
 
     var fx: Fixture = undefined;
@@ -586,7 +586,7 @@ test "rebuild transaction: a rebuild runs the cold pipeline's pre-passes and pre
     defer a.free(log);
     {
         var buf: [512]u8 = undefined;
-        const script = try std.fmt.bufPrint(&buf, "#!/bin/sh\necho assembler >> '{s}'\n", .{log});
+        const script = try std.mem.print(&buf, "#!/bin/sh\necho assembler >> '{s}'\n", .{log});
         try fx.tmp.dir.writeFile(io, .{ .sub_path = "asm-log", .data = script, .flags = .{ .permissions = .executable_file } });
     }
     const asm_path = try fx.tmp.dir.realPathFileAlloc(io, "asm-log", a);
@@ -643,7 +643,7 @@ test "rebuild transaction: a rebuild runs the cold pipeline's pre-passes and pre
 }
 
 test "rebuild transaction: a before-run hook's OWNING provider changing is a session change" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
     var fx: Fixture = undefined;
@@ -656,7 +656,7 @@ test "rebuild transaction: a before-run hook's OWNING provider changing is a ses
     const Project = struct {
         fn write(dir: std.Io.Dir, aux_version: []const u8) !void {
             var buf: [1024]u8 = undefined;
-            const text = try std.fmt.bufPrint(&buf, ".{{ .name = \"game\", .plugins = .{{ .{{ .name = \"pkg\", .repo = \"local:../pkg\", .version = \"1.0.0\" }}, .{{ .name = \"aux\", .repo = \"local:../aux\", .version = \"{s}\" }} }} }}", .{aux_version});
+            const text = try std.mem.print(&buf, ".{{ .name = \"game\", .plugins = .{{ .{{ .name = \"pkg\", .repo = \"local:../pkg\", .version = \"1.0.0\" }}, .{{ .name = \"aux\", .repo = \"local:../aux\", .version = \"{s}\" }} }} }}", .{aux_version});
             try dir.writeFile(config.globalIo(), .{ .sub_path = "project/project.labelle", .data = text });
         }
     };

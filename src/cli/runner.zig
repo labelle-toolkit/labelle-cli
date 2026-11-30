@@ -8,7 +8,7 @@ const zig_cache = @import("zig_cache.zig");
 const progress = @import("progress.zig");
 const zig_progress = @import("zig_progress.zig");
 const provider_env = @import("provider_env.zig");
-const is_windows = builtin.os.tag == .windows;
+const is_windows = builtin.target.os.tag == .windows;
 
 /// Resolve the managed `zig` binary for `project_dir` (labelle-cli#279).
 /// This is the ONE place spawns get a `zig` path — never PATH. Downloads +
@@ -203,12 +203,12 @@ fn exitStatus(term: std.process.Child.Term) u8 {
     return switch (term) {
         .exited => |code| code,
         .signal => |sig| blk: {
-            std.debug.print("labelle: killed by signal {d}\n", .{@intFromEnum(sig)});
-            break :blk 128 +% @as(u8, @truncate(@intFromEnum(sig)));
+            std.debug.print("labelle: killed by signal {d}\n", .{@backingInt(sig)});
+            break :blk 128 +% @as(u8, @truncate(@backingInt(sig)));
         },
         .stopped => |sig| blk: {
-            std.debug.print("labelle: stopped by signal {d}\n", .{@intFromEnum(sig)});
-            break :blk 128 +% @as(u8, @truncate(@intFromEnum(sig)));
+            std.debug.print("labelle: stopped by signal {d}\n", .{@backingInt(sig)});
+            break :blk 128 +% @as(u8, @truncate(@backingInt(sig)));
         },
         .unknown => |val| blk: {
             std.debug.print("labelle: unknown termination {d}\n", .{val});
@@ -346,11 +346,11 @@ fn termToExitCode(term: anytype) u8 {
     return switch (term) {
         .exited => |code| code,
         .signal => |sig| blk: {
-            std.debug.print("labelle: killed by signal {d}\n", .{@intFromEnum(sig)});
+            std.debug.print("labelle: killed by signal {d}\n", .{@backingInt(sig)});
             break :blk 1;
         },
         .stopped => |sig| blk: {
-            std.debug.print("labelle: stopped by signal {d}\n", .{@intFromEnum(sig)});
+            std.debug.print("labelle: stopped by signal {d}\n", .{@backingInt(sig)});
             break :blk 1;
         },
         .unknown => |val| blk: {
@@ -381,7 +381,7 @@ pub fn runZigInheritProgress(
         return runZigInheritHeartbeat(allocator, cwd, argv, environ_map, reporter);
 
     var fd_env_buf: [32]u8 = undefined;
-    const fd_env = std.fmt.bufPrint(&fd_env_buf, "ZIG_PROGRESS={d}", .{fds[1]}) catch unreachable;
+    const fd_env = std.mem.print(&fd_env_buf, "ZIG_PROGRESS={d}", .{fds[1]}) catch unreachable;
 
     var wrapped: std.ArrayList([]const u8) = .empty;
     defer wrapped.deinit(allocator);
@@ -509,7 +509,7 @@ pub fn appendRunOptionEnv(
         try extras.append(allocator, .{ .key = "LABELLE_SCREENSHOT_PATH", .value = path });
         if (opts.screenshot_after_ns) |ns| {
             const sec_f64 = @as(f64, @floatFromInt(ns)) / @as(f64, std.time.ns_per_s);
-            const sec_str = try std.fmt.bufPrint(sec_buf, "{d:.3}", .{sec_f64});
+            const sec_str = try std.mem.print(sec_buf, "{d:.3}", .{sec_f64});
             try extras.append(allocator, .{ .key = "LABELLE_SCREENSHOT_AFTER_SEC", .value = sec_str });
         }
     }
@@ -699,7 +699,7 @@ fn msFromNs(ns: u64) u32 {
 fn taskkillTree(allocator: std.mem.Allocator, pid: std.os.windows.DWORD) void {
     _ = allocator;
     var pid_buf: [16]u8 = undefined;
-    const pid_str = std.fmt.bufPrint(&pid_buf, "{d}", .{pid}) catch return;
+    const pid_str = std.mem.print(&pid_buf, "{d}", .{pid}) catch return;
     const argv = [_][]const u8{ "taskkill", "/F", "/T", "/PID", pid_str };
     const io = config.globalIo();
     var kill_child = std.process.spawn(io, .{

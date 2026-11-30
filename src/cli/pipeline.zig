@@ -422,7 +422,7 @@ pub fn run(allocator: std.mem.Allocator, parsed_args: ParsedArgs) !u8 {
 
     // Build with the effective optimize mode computed above.
     const optimize_flag: ?[]const u8 = if (effective_optimize) |opt|
-        try std.fmt.allocPrint(allocator, "-Doptimize={s}", .{opt})
+        try allocator.print("-Doptimize={s}", .{opt})
     else
         null;
     defer if (optimize_flag) |f| allocator.free(f);

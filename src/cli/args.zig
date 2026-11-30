@@ -407,7 +407,7 @@ fn dockerBuildRefused(docker_build: bool, target: ?[]const u8, host_os: std.Targ
 }
 
 fn refuseDockerBuild(cmd_name: []const u8, docker_build: bool, target: ?[]const u8) bool {
-    if (!dockerBuildRefused(docker_build, target, builtin.os.tag)) return false;
+    if (!dockerBuildRefused(docker_build, target, builtin.target.os.tag)) return false;
     std.debug.print("labelle {s}: --docker does not cross-compile for macOS (target {s}); pick a Linux or Windows --target, or build natively on a Mac\n", .{ cmd_name, target orelse "defaults to this Mac" });
     return true;
 }

@@ -35,7 +35,7 @@ test "provider dispatch: a hook ToolRun yields a valid hook context, and none wi
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const abs = if (builtin.os.tag == .windows) "C:\\proj" else "/proj";
+    const abs = if (builtin.target.os.tag == .windows) "C:\\proj" else "/proj";
     const run: ToolRun = .{
         .invocation = .{ .kind = .hook, .id = "stamp", .step = .build, .phase = .after },
         .needs_project = true,
@@ -70,7 +70,7 @@ test "provider dispatch: build_number reaches only a provider whose range admits
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const abs = if (builtin.os.tag == .windows) "C:\\proj" else "/proj";
+    const abs = if (builtin.target.os.tag == .windows) "C:\\proj" else "/proj";
     const run: ToolRun = .{
         .invocation = .{ .kind = .hook, .id = "pack", .step = .bundle, .phase = .replace },
         .needs_project = true,
@@ -128,7 +128,7 @@ test "provider dispatch: target_dir and run options reach only a provider whose 
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const abs = if (builtin.os.tag == .windows) "C:\\proj" else "/proj";
+    const abs = if (builtin.target.os.tag == .windows) "C:\\proj" else "/proj";
     const env = [_]contract.RunEnv{
         .{ .name = "LABELLE_SCENE", .value = "x" },
         .{ .name = "LABELLE_SCREENSHOT_PATH", .value = "s" },
@@ -194,7 +194,7 @@ test "provider dispatch: cache_dir and env_file reach only a provider whose rang
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const abs = if (builtin.os.tag == .windows) "C:\\proj" else "/proj";
+    const abs = if (builtin.target.os.tag == .windows) "C:\\proj" else "/proj";
     const run: ToolRun = .{
         .invocation = .{ .kind = .hook, .id = "toolchain", .step = .generate, .phase = .before },
         .needs_project = true,
@@ -300,7 +300,7 @@ test "provider dispatch: an unread remote package defers its references under .u
     const Manifests = struct {
         fn write(dir: std.Io.Dir, sub_path: []const u8, name: []const u8, hook: []const u8) !void {
             var buf: [512]u8 = undefined;
-            const text = try std.fmt.bufPrint(&buf, ".{{ .name = \"{s}\", .manifest_version = 2, .command_contract = \">=1.0.0 <2.0.0\", .hooks = .{{ {s} }} }}", .{ name, hook });
+            const text = try std.mem.print(&buf, ".{{ .name = \"{s}\", .manifest_version = 2, .command_contract = \">=1.0.0 <2.0.0\", .hooks = .{{ {s} }} }}", .{ name, hook });
             try dir.writeFile(config.globalIo(), .{ .sub_path = sub_path, .data = text });
         }
     };
@@ -413,7 +413,7 @@ test "provider dispatch: a remote repo the host cannot name is reported, never p
     try std.testing.expectEqual(@as(usize, 1), found.providers.len);
     try std.testing.expectEqualStrings("pkg-a", found.providers[0].meta.name);
     try std.testing.expectEqualStrings("rem", found.unresolved[0]);
-    if (builtin.os.tag == .windows) {
+    if (builtin.target.os.tag == .windows) {
         // Refused by the path builder: an unavailable package, with the cause.
         try std.testing.expectEqual(@as(usize, 1), found.unavailable.len);
         try std.testing.expectEqualStrings("rem", found.unavailable[0].package);

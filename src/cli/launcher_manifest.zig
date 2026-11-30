@@ -32,12 +32,10 @@ pub fn readLauncherManifest(allocator: std.mem.Allocator, project_dir: []const u
     };
     defer allocator.free(source_raw);
 
-    const source = try allocator.dupeZ(u8, source_raw);
+    const source = try allocator.dupeSentinel(u8, source_raw, 0);
     defer allocator.free(source);
 
-    return std.zon.parse.fromSliceAlloc(LauncherManifest, allocator, source, null, .{
-        .ignore_unknown_fields = true,
-    }) catch |err| {
+    return @import("util.zig").parseZon(LauncherManifest, allocator, source, .{ .ignore_unknown_fields = true }) catch |err| {
         std.debug.print("labelle: could not parse launcher manifest from project.labelle: {any}\n", .{err});
         return error.ParseError;
     };

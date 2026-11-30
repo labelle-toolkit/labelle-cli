@@ -163,7 +163,7 @@ pub fn insertNewMeta(
     if (file_start >= src.len or src[file_start] != '{') return null;
     // Probe the object's first key (if any) to determine the indent
     // we should match. Default to four spaces if the object is empty.
-    var indent_buf: [16]u8 = [_]u8{' '} ** 16;
+    var indent_buf: [16]u8 = @splat(' ');
     var indent_len: usize = 4;
     {
         var i: usize = file_start + 1;

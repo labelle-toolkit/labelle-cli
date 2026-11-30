@@ -43,7 +43,7 @@ const launcher_manifest = @import("launcher_manifest.zig");
 const util = @import("util.zig");
 const cache_publish = @import("cache_publish.zig");
 
-const is_windows = builtin.os.tag == .windows;
+const is_windows = builtin.target.os.tag == .windows;
 
 /// Default Zig version resolved/downloaded when a project pins none and no
 /// engine mapping applies. Keep in lockstep with the CLI's own build Zig
@@ -83,7 +83,7 @@ fn seedAllowedFor(version: []const u8) bool {
 /// download path uses (`zig-<arch>-<os>-<ver>.<ext>`). This is what a
 /// CLI-only distribution places under its `seeds/` dir. Caller owns the slice.
 pub fn seedArchiveName(allocator: std.mem.Allocator, version: []const u8) ![]u8 {
-    return std.fmt.allocPrint(allocator, "zig-{s}-{s}-{s}.{s}", .{
+    return allocator.print("zig-{s}-{s}-{s}.{s}", .{
         try archName(), try osName(), version, archive_ext,
     });
 }
@@ -193,23 +193,23 @@ pub fn lookupEnvOverride(allocator: std.mem.Allocator) !?[]u8 {
 /// `zig-<os>-<arch>-<ver>` (≤0.14.0) to `zig-<arch>-<os>-<ver>` (0.14.1+); the
 /// toolkit rides 0.16.x, so we build the modern arch-first form.
 fn osName() error{UnsupportedPlatform}![]const u8 {
-    return switch (builtin.os.tag) {
+    return switch (builtin.target.os.tag) {
         .macos => "macos",
         .linux => "linux",
         .windows => "windows",
         else => {
-            std.debug.print("labelle: unsupported OS for Zig download: {s}\n", .{@tagName(builtin.os.tag)});
+            std.debug.print("labelle: unsupported OS for Zig download: {s}\n", .{@tagName(builtin.target.os.tag)});
             return error.UnsupportedPlatform;
         },
     };
 }
 
 fn archName() error{UnsupportedPlatform}![]const u8 {
-    return switch (builtin.cpu.arch) {
+    return switch (builtin.target.cpu.arch) {
         .aarch64 => "aarch64",
         .x86_64 => "x86_64",
         else => {
-            std.debug.print("labelle: unsupported architecture for Zig download: {s}\n", .{@tagName(builtin.cpu.arch)});
+            std.debug.print("labelle: unsupported architecture for Zig download: {s}\n", .{@tagName(builtin.target.cpu.arch)});
             return error.UnsupportedPlatform;
         },
     };
@@ -222,7 +222,7 @@ const archive_ext = if (is_windows) "zip" else "tar.xz";
 /// `https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz`.
 /// Caller owns the returned slice.
 pub fn archiveUrl(allocator: std.mem.Allocator, version: []const u8) ![]u8 {
-    return std.fmt.allocPrint(allocator, "{s}/{s}/zig-{s}-{s}-{s}.{s}", .{
+    return allocator.print("{s}/{s}/zig-{s}-{s}-{s}.{s}", .{
         ZIG_DOWNLOAD_BASE, version, try archName(), try osName(), version, archive_ext,
     });
 }
@@ -285,16 +285,14 @@ fn readLockEngineVersion(allocator: std.mem.Allocator, project_dir: []const u8) 
     @setEvalBranchQuota(10000);
     const lock_path = std.fs.path.join(allocator, &.{ project_dir, "labelle.lock" }) catch return null;
     const raw = std.Io.Dir.cwd().readFileAlloc(config.globalIo(), lock_path, allocator, .limited(1024 * 1024)) catch return null;
-    const raw_z = allocator.dupeZ(u8, raw) catch return null;
+    const raw_z = allocator.dupeSentinel(u8, raw, 0) catch return null;
 
     const LockShape = struct {
         resolved: ?struct {
             engine: ?struct { version: []const u8 = "" } = null,
         } = null,
     };
-    const parsed = std.zon.parse.fromSliceAlloc(LockShape, allocator, raw_z, null, .{
-        .ignore_unknown_fields = true,
-    }) catch return null;
+    const parsed = util.parseZon(LockShape, allocator, raw_z, .{ .ignore_unknown_fields = true }) catch return null;
     const resolved = parsed.resolved orelse return null;
     const engine = resolved.engine orelse return null;
     if (engine.version.len == 0) return null;
@@ -447,7 +445,7 @@ fn resolveSeedSig(allocator: std.mem.Allocator, seed_path: []const u8, env_sig: 
         }
     }
 
-    const adjacent = try std.fmt.allocPrint(allocator, "{s}.minisig", .{seed_path});
+    const adjacent = try allocator.print("{s}.minisig", .{seed_path});
     if (cwd.access(io, adjacent, .{})) |_| {
         return adjacent;
     } else |_| allocator.free(adjacent);
@@ -500,7 +498,7 @@ fn ensureInstalledWithSeed(allocator: std.mem.Allocator, version: []const u8, se
     const zroot = try zig_cache.zigRoot(allocator);
     defer allocator.free(zroot);
     cwd.createDirPath(io, zroot) catch {};
-    const lock_path = try std.fmt.allocPrint(allocator, "{s}{c}{s}.lock", .{ zroot, std.fs.path.sep, version });
+    const lock_path = try allocator.print("{s}{c}{s}.lock", .{ zroot, std.fs.path.sep, version });
     defer allocator.free(lock_path);
     const lock_file = cwd.createFile(io, lock_path, .{ .truncate = false, .lock = .exclusive }) catch |err| {
         std.debug.print("labelle: could not acquire install lock {s}: {any}\n", .{ lock_path, err });
@@ -551,13 +549,13 @@ fn ensureInstalledWithSeed(allocator: std.mem.Allocator, version: []const u8, se
         // ── Network download + verify path (#279) ─────────────────────
         const url = try archiveUrl(allocator, version);
         defer allocator.free(url);
-        const archive_name = try std.fmt.allocPrint(allocator, "zig-{s}.{s}", .{ version, archive_ext });
+        const archive_name = try allocator.print("zig-{s}.{s}", .{ version, archive_ext });
         defer allocator.free(archive_name);
         const archive_path = try std.fs.path.join(allocator, &.{ staging, archive_name });
         defer allocator.free(archive_path);
-        const sig_path = try std.fmt.allocPrint(allocator, "{s}.minisig", .{archive_path});
+        const sig_path = try allocator.print("{s}.minisig", .{archive_path});
         defer allocator.free(sig_path);
-        const sig_url = try std.fmt.allocPrint(allocator, "{s}.minisig", .{url});
+        const sig_url = try allocator.print("{s}.minisig", .{url});
         defer allocator.free(sig_url);
 
         std.debug.print("labelle: downloading Zig {s}...\n", .{version});
@@ -759,7 +757,7 @@ fn extractArchive(allocator: std.mem.Allocator, archive_path: []const u8, dest_d
         if (!is_windows) {
             std.debug.print(
                 "labelle: cannot extract a .zip archive on {s} (Zig releases are .tar.xz here); provide a .tar.xz seed\n  archive: {s}\n",
-                .{ @tagName(builtin.os.tag), archive_path },
+                .{ @tagName(builtin.target.os.tag), archive_path },
             );
             return error.ZigSeedFormatUnsupported;
         }
@@ -803,7 +801,7 @@ fn extractZipWindows(allocator: std.mem.Allocator, archive_path: []const u8, des
     defer allocator.free(archive_q);
     const scratch_q = try util.escapePowerShellString(allocator, scratch);
     defer allocator.free(scratch_q);
-    const ps = try std.fmt.allocPrint(allocator,
+    const ps = try allocator.print(
         \\Expand-Archive -LiteralPath '{s}' -DestinationPath '{s}' -Force
     , .{ archive_q, scratch_q });
     defer allocator.free(ps);
@@ -1068,8 +1066,7 @@ const MiniFixture = struct {
         var gsig_b64: [100]u8 = undefined;
         const gsig_b64_s = Enc.encode(&gsig_b64, &gsig.toBytes());
 
-        const sig_text = try std.fmt.allocPrint(
-            alloc,
+        const sig_text = try alloc.print(
             "untrusted comment: x\n{s}\ntrusted comment: {s}\n{s}\n",
             .{ sig_b64_s, trusted_comment, gsig_b64_s },
         );
@@ -1084,7 +1081,7 @@ const MiniFixture = struct {
 
 test "verifyMinisign: accepts a valid signature, rejects a tampered file" {
     const alloc = testing.allocator;
-    const kp = try std.crypto.sign.Ed25519.KeyPair.generateDeterministic([_]u8{7} ** 32);
+    const kp = try std.crypto.sign.Ed25519.KeyPair.generateDeterministic(@splat(7));
     const file_data = "the labelle managed zig archive bytes";
 
     var fx = try MiniFixture.make(alloc, file_data, kp);
@@ -1099,8 +1096,8 @@ test "verifyMinisign: accepts a valid signature, rejects a tampered file" {
 
 test "verifyMinisign: rejects a signature from the wrong key" {
     const alloc = testing.allocator;
-    const kp = try std.crypto.sign.Ed25519.KeyPair.generateDeterministic([_]u8{11} ** 32);
-    const other = try std.crypto.sign.Ed25519.KeyPair.generateDeterministic([_]u8{22} ** 32);
+    const kp = try std.crypto.sign.Ed25519.KeyPair.generateDeterministic(@splat(11));
+    const other = try std.crypto.sign.Ed25519.KeyPair.generateDeterministic(@splat(22));
     const file_data = "payload";
 
     var fx = try MiniFixture.make(alloc, file_data, kp);
@@ -1121,7 +1118,7 @@ test "verifyMinisign: rejects a signature from the wrong key" {
 
 test "verifyMinisign: key_id mismatch is caught before crypto" {
     const alloc = testing.allocator;
-    const kp = try std.crypto.sign.Ed25519.KeyPair.generateDeterministic([_]u8{33} ** 32);
+    const kp = try std.crypto.sign.Ed25519.KeyPair.generateDeterministic(@splat(33));
     var fx = try MiniFixture.make(alloc, "x", kp);
     defer fx.deinit(alloc);
     // Zig's real key has a different key_id than our fixture's {1..8}.
@@ -1258,7 +1255,7 @@ test "resolveSeedSig: env sig wins; else adjacent .minisig; else null" {
     try testing.expect((try resolveSeedSig(alloc, seed, null)) == null);
 
     // Adjacent `<seed>.minisig` → picked up.
-    const adjacent = try std.fmt.allocPrint(alloc, "{s}.minisig", .{seed});
+    const adjacent = try alloc.print("{s}.minisig", .{seed});
     defer alloc.free(adjacent);
     try touch(adjacent);
     {
@@ -1292,7 +1289,7 @@ test "resolveSeedSig: LABELLE_ZIG_SEED_SIG set-but-missing FAILS CLOSED (no sile
     // An ADJACENT `.minisig` exists — so a silent downgrade would happily use
     // it — but the explicit env opt-in points at a typo path. Must hard-error,
     // never fall back to the adjacent sig or to no-sig.
-    const adjacent = try std.fmt.allocPrint(alloc, "{s}.minisig", .{seed});
+    const adjacent = try alloc.print("{s}.minisig", .{seed});
     defer alloc.free(adjacent);
     try touch(adjacent);
 

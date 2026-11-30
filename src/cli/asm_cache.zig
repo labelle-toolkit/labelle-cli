@@ -77,7 +77,7 @@ pub fn getCacheRoot(allocator: std.mem.Allocator) ![]const u8 {
         return std.fs.path.resolve(allocator, &.{ cwd, home });
     }
 
-    const home_env = if (builtin.os.tag == .windows) "USERPROFILE" else "HOME";
+    const home_env = if (builtin.target.os.tag == .windows) "USERPROFILE" else "HOME";
     const home_dir = envLookup(allocator, home_env) orelse {
         std.debug.print("labelle: could not determine home directory ({s})\n", .{home_env});
         return error.NoHomeDirectory;

@@ -63,8 +63,8 @@ pub const AcceptFixture = struct {
         try tmp.dir.createDirPath(io, "project");
         try tmp.dir.createDirPath(io, "home/provider-archives");
         const data = try gzipArchive(a);
-        const pin: Pin = .{ .package = "fixture", .repo = "example/fixture", .version = "1.0.0", .commit = "1" ** 40, .sha256 = try sha256Hex(a, data) };
-        try tmp.dir.writeFile(io, .{ .sub_path = try std.fmt.allocPrint(a, "home/provider-archives/{s}.tar.gz", .{pin.sha256}), .data = data });
+        const pin: Pin = .{ .package = "fixture", .repo = "example/fixture", .version = "1.0.0", .commit = &@as([40]u8, @splat('1')), .sha256 = try sha256Hex(a, data) };
+        try tmp.dir.writeFile(io, .{ .sub_path = try a.print("home/provider-archives/{s}.tar.gz", .{pin.sha256}), .data = data });
         try tmp.dir.writeFile(io, .{ .sub_path = "project/project.labelle", .data = ".{ .name = \"game\", .plugins = .{ .{ .name = \"fixture\", .repo = \"example/fixture\", .version = \"1.0.0\" } } }" });
         var self: AcceptFixture = .{ .tmp = tmp, .root = root, .home = home, .registry = try std.fs.path.join(a, &.{ base, "providers.json" }), .pin = pin };
         try self.publish(a, pin);
@@ -74,7 +74,7 @@ pub const AcceptFixture = struct {
 
     /// Rewrite the project's declaration of the fixture with `repo` as its `.repo`.
     pub fn declare(self: *AcceptFixture, a: std.mem.Allocator, repo: []const u8) !void {
-        const text = try std.fmt.allocPrint(a, ".{{ .name = \"game\", .plugins = .{{ .{{ .name = \"fixture\", .repo = \"{s}\", .version = \"1.0.0\" }} }} }}", .{repo});
+        const text = try a.print(".{{ .name = \"game\", .plugins = .{{ .{{ .name = \"fixture\", .repo = \"{s}\", .version = \"1.0.0\" }} }} }}", .{repo});
         try std.Io.Dir.cwd().writeFile(config.globalIo(), .{ .sub_path = try std.fs.path.join(a, &.{ self.root, "project.labelle" }), .data = text });
     }
 
@@ -91,7 +91,7 @@ pub const AcceptFixture = struct {
     /// A schema-2 registry (#411) listing `pin` with the given ownership
     /// claims, as JSON fragments (`"probe"` or `null`; `"t1","t2"`).
     pub fn schemaTwo(a: std.mem.Allocator, pin: Pin, namespace: []const u8, targets: []const u8) ![]const u8 {
-        return std.fmt.allocPrint(a, "{{\"schema_version\":2,\"defaults\":[],\"providers\":[{{\"package\":\"{s}\",\"repo\":\"{s}\",\"version\":\"{s}\",\"commit\":\"{s}\",\"sha256\":\"{s}\",\"namespace\":{s},\"targets\":[{s}]}}]}}", .{ pin.package, pin.repo, pin.version, pin.commit, pin.sha256, namespace, targets });
+        return a.print("{{\"schema_version\":2,\"defaults\":[],\"providers\":[{{\"package\":\"{s}\",\"repo\":\"{s}\",\"version\":\"{s}\",\"commit\":\"{s}\",\"sha256\":\"{s}\",\"namespace\":{s},\"targets\":[{s}]}}]}}", .{ pin.package, pin.repo, pin.version, pin.commit, pin.sha256, namespace, targets });
     }
 
     pub fn publishSchemaTwo(self: *AcceptFixture, a: std.mem.Allocator, namespace: []const u8, targets: []const u8) !void {

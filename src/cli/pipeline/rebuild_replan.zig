@@ -520,7 +520,7 @@ pub const Replanner = struct {
         for (args) |arg| {
             if (!std.mem.startsWith(u8, arg, "-Doptimize=")) try out.append(a, arg);
         }
-        if (mode) |m| try out.append(a, try std.fmt.allocPrint(a, "-Doptimize={s}", .{m}));
+        if (mode) |m| try out.append(a, try a.print("-Doptimize={s}", .{m}));
         return out.items;
     }
 

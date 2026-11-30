@@ -71,10 +71,10 @@ pub fn validate(a: std.mem.Allocator, stdout: []const u8) !Validated {
     const cap = std.json.parseFromSliceLeaky(Capability, a, trimmed, .{
         .ignore_unknown_fields = true,
         .allocate = .alloc_always,
-    }) catch |err| return .{ .invalid = try std.fmt.allocPrint(a, "its stdout is not one capability object ({s})", .{@errorName(err)}) };
+    }) catch |err| return .{ .invalid = try a.print("its stdout is not one capability object ({s})", .{@errorName(err)}) };
     if (cap.id.len == 0) return .{ .invalid = "its capability id is empty" };
     for (cap.items, 0..) |item, i| {
-        if (item.id.len == 0) return .{ .invalid = try std.fmt.allocPrint(a, "item {d} of capability '{s}' has an empty id", .{ i, cap.id }) };
+        if (item.id.len == 0) return .{ .invalid = try a.print("item {d} of capability '{s}' has an empty id", .{ i, cap.id }) };
     }
     return .{ .capability = cap };
 }
@@ -87,7 +87,7 @@ fn owner(outcome: provider_doctor.Outcome) []const u8 {
 
 fn subject(a: std.mem.Allocator, outcome: provider_doctor.Outcome) ![]const u8 {
     if (outcome.package.len == 0) return outcome.label;
-    return std.fmt.allocPrint(a, "labelle {s} {s} (provider '{s}')", .{ outcome.label, provider_doctor.command_name, outcome.package });
+    return a.print("labelle {s} {s} (provider '{s}')", .{ outcome.label, provider_doctor.command_name, outcome.package });
 }
 
 fn errorItem(name: []const u8, detail: []const u8, hint: ?[]const u8) Item {
@@ -114,7 +114,7 @@ pub const Contribution = struct { capability: Capability, reported: bool };
 
 fn synthetic(a: std.mem.Allocator, outcome: provider_doctor.Outcome, required: bool, item: Item) !Contribution {
     return .{ .reported = false, .capability = .{
-        .id = try std.fmt.allocPrint(a, "{s}{s}", .{ synthetic_prefix, owner(outcome) }),
+        .id = try a.print("{s}{s}", .{ synthetic_prefix, owner(outcome) }),
         .required = required,
         .ok = false,
         .items = try a.dupe(Item, &.{item}),
@@ -131,19 +131,19 @@ pub fn fromOutcome(a: std.mem.Allocator, outcome: provider_doctor.Outcome) !Cont
                 var failed = cap;
                 failed.ok = false;
                 if (cap.ok) {
-                    const note = errorItem(name, try std.fmt.allocPrint(a, "exited {d} although its report says ok", .{code}), null);
+                    const note = errorItem(name, try a.print("exited {d} although its report says ok", .{code}), null);
                     failed.items = try std.mem.concat(a, Item, &.{ cap.items, &.{note} });
                 }
                 return .{ .capability = failed, .reported = true };
             },
             .invalid => |why| {
-                const detail = try std.fmt.allocPrint(a, "exited {d}, and {s}", .{ code, why });
+                const detail = try a.print("exited {d}, and {s}", .{ code, why });
                 return synthetic(a, outcome, true, errorItem(name, detail, null));
             },
         }
     }
     const err = outcome.err orelse error.ProviderDoctorDidNotRun;
-    const detail = try std.fmt.allocPrint(a, "did not run: {s}", .{@errorName(err)});
+    const detail = try a.print("did not run: {s}", .{@errorName(err)});
     return synthetic(a, outcome, !outcome.warning, errorItem(name, detail, hintFor(err)));
 }
 
@@ -201,7 +201,7 @@ pub fn aggregate(a: std.mem.Allocator, core: []const Capability, report: ?provid
             try out.append(a, cap);
             continue;
         }
-        const detail = try std.fmt.allocPrint(a, "capability '{s}' is reported by providers {s}; a capability id must have one owner", .{ cap.id, names.items });
+        const detail = try a.print("capability '{s}' is reported by providers {s}; a capability id must have one owner", .{ cap.id, names.items });
         try out.append(a, .{
             .id = cap.id,
             .required = true,

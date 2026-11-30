@@ -10,7 +10,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const config = @import("config.zig");
 
-const is_windows = builtin.os.tag == .windows;
+const is_windows = builtin.target.os.tag == .windows;
 
 /// Open (or create) `lock_path` for reading and writing, never through a
 /// symbolic link: an existing entry is opened without following links and
