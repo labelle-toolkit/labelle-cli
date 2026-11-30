@@ -682,6 +682,27 @@ pub fn ensureCacheDir(a: std.mem.Allocator, host: Host, provider: Provider) ![]c
     return canonicalDir(a, try provider_cache.dirPath(a, host.cache_root, provider.dep, provider.dir));
 }
 
+/// The global compiler cache a provider tool is BUILT with: a sibling of the
+/// shared one under LABELLE_HOME, never holding package tarballs.
+fn toolBuildGlobalCache(a: std.mem.Allocator, host: Host) ![]const u8 {
+    return std.fs.path.join(a, &.{ host.cache_root, zig_cache.PROVIDER_TOOL_GLOBAL_CACHE_SUBDIR });
+}
+
+test "a provider tool is built with a global cache that is not the shared package cache" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const home = try std.fs.path.join(a, &.{ "home", "labelle" });
+    const shared = try std.fs.path.join(a, &.{ home, zig_cache.GLOBAL_CACHE_SUBDIR });
+    const host: Host = .{ .zig = "zig", .cache_root = home, .global_cache = shared, .packages = try std.fs.path.join(a, &.{ shared, "p" }) };
+    const private = try toolBuildGlobalCache(a, host);
+    try std.testing.expect(!std.mem.eql(u8, private, host.global_cache));
+    // Under LABELLE_HOME, and neither inside the shared cache nor around it.
+    try std.testing.expect(std.mem.startsWith(u8, private, home));
+    try std.testing.expect(!std.mem.startsWith(u8, private, shared));
+    try std.testing.expect(!std.mem.startsWith(u8, host.packages, private));
+}
+
 /// Build the tool in a fresh isolated prefix, verify the declared executable,
 /// write the context file and run it. Returns the tool's exit status; the
 /// workspace is removed whatever happens.
@@ -710,7 +731,11 @@ pub fn runTool(a: std.mem.Allocator, host: Host, root: []const u8, provider: Pro
     var env = try runner.buildZigEnv(a, &.{});
     defer env.deinit();
     // Keep relative LABELLE_HOME stable when child cwd changes to the package.
-    try env.put("ZIG_GLOBAL_CACHE_DIR", host.global_cache);
+    // The tool's BUILD gets a global cache of its own, whose `p/` holds no
+    // package tarball (`zig_cache.PROVIDER_TOOL_GLOBAL_CACHE_SUBDIR`: Zig
+    // 0.17.1 panics under `--system` on a lazy dependency whose tarball is
+    // in the global cache). The tool itself runs with the shared one.
+    try env.put("ZIG_GLOBAL_CACHE_DIR", try toolBuildGlobalCache(a, host));
     try env.put("ZIG_LOCAL_CACHE_DIR", try std.fs.path.join(a, &.{ host.cache_root, zig_cache.LOCAL_CACHE_SUBDIR }));
     try env.put("LABELLE_HOME", host.cache_root);
     // Zig owns the complete source/dependency/compiler/options cache identity.
@@ -723,6 +748,7 @@ pub fn runTool(a: std.mem.Allocator, host: Host, root: []const u8, provider: Pro
     else
         try runner.runZigInheritWithEnv(a, provider.dir, build_argv, null, &env);
     if (build_code != 0) return build_code;
+    try env.put("ZIG_GLOBAL_CACHE_DIR", host.global_cache);
     if (!contained(run_dir, try real(a, prefix))) return error.EscapingProviderInstall;
     const exe = try executable(a, prefix, tool.executable);
     const wire = try manifest.negotiate(provider.meta.command_contract orelse return error.MissingCommandContract);
