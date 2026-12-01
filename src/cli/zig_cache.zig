@@ -28,7 +28,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const asm_cache = @import("asm_cache.zig");
 
-const is_windows = builtin.os.tag == .windows;
+const is_windows = builtin.target.os.tag == .windows;
 
 /// Subdirectory of the cache root that holds managed Zig toolchains.
 ///
@@ -42,6 +42,19 @@ pub const ZIG_SUBDIR = if (is_windows) "tc" else "zig";
 /// processes as `ZIG_GLOBAL_CACHE_DIR` so the compiler cache lands in
 /// user-writable space, never next to a read-only install (epic gotcha).
 pub const GLOBAL_CACHE_SUBDIR = "zig-global-cache";
+
+/// Global-compiler-cache subdir used ONLY to build provider tools
+/// (`provider_dispatch.runTool`: `zig build <step> --system <packages>`).
+///
+/// Zig 0.17.1 panics (`reached unreachable code`, `assert(!job_queue.read_only)`
+/// in `Maker/Fetch.zig`) when a build run with `--system` has a LAZY
+/// dependency that is absent from the system directory while its tarball is
+/// in the global cache's `p/`. The shared global cache holds the tarballs of
+/// every game build, so a provider declaring a lazy dependency a game also
+/// uses (a C-translation package, say) crashed its own tool build. A `--system`
+/// build never fetches, so this cache's `p/` stays empty and the lazy
+/// dependency is simply reported unavailable, as the provider expects.
+pub const PROVIDER_TOOL_GLOBAL_CACHE_SUBDIR = "zig-provider-tool-cache";
 
 /// Local-compiler-cache subdir under the cache root. Passed as
 /// `ZIG_LOCAL_CACHE_DIR`. Kept under the labelle tree (rather than the

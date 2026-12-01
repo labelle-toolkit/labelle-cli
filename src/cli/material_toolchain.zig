@@ -165,7 +165,7 @@ pub fn validateOverride(path: []const u8) !void {
     // A regular file is not yet a runnable one. Without this the preflight
     // waves through a `-rw-r--r--` path and the build dies at exec time with
     // exactly the opaque failure the gate exists to replace.
-    if (builtin.os.tag == .windows) {
+    if (builtin.target.os.tag == .windows) {
         switch (classifyWindowsPath(path)) {
             .directly_executable => {},
             .interpreter_required => {

@@ -147,13 +147,13 @@ fn overlap(first_publishes: bool, second_publishes: bool, second_first: bool) !v
 }
 
 test "rebuild lock: overlapping sessions are serialized; both failing, in either order, leaves the original lock (cli#481)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     try overlap(false, false, false); // one fails, then two fails
     try overlap(false, false, true); // two fails, then one fails
 }
 
 test "rebuild lock: overlapping sessions end on the last published lock (cli#481)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     try overlap(true, false, false); // one publishes, two fails: one's lock
     try overlap(true, false, true); // two publishes, one fails: two's lock
     try overlap(false, true, false); // one fails, two publishes: two's lock
@@ -161,7 +161,7 @@ test "rebuild lock: overlapping sessions end on the last published lock (cli#481
 }
 
 test "rebuild lock: Ctrl+C while a rebuild waits for another session's transaction stops it cleanly (cli#481)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     var s: Sessions = .{};
     try s.init(a);
@@ -203,7 +203,7 @@ test "rebuild lock: Ctrl+C while a rebuild waits for another session's transacti
 }
 
 test "rebuild lock: the commit keeps a newer CLI's stamp written after the lock was staged (cli#481)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
     var s: Sessions = .{};

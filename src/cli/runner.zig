@@ -8,7 +8,7 @@ const zig_cache = @import("zig_cache.zig");
 const progress = @import("progress.zig");
 const zig_progress = @import("zig_progress.zig");
 const provider_env = @import("provider_env.zig");
-const is_windows = builtin.os.tag == .windows;
+const is_windows = builtin.target.os.tag == .windows;
 
 /// Resolve the managed `zig` binary for `project_dir` (labelle-cli#279).
 /// This is the ONE place spawns get a `zig` path — never PATH. Downloads +
@@ -203,12 +203,12 @@ fn exitStatus(term: std.process.Child.Term) u8 {
     return switch (term) {
         .exited => |code| code,
         .signal => |sig| blk: {
-            std.debug.print("labelle: killed by signal {d}\n", .{@intFromEnum(sig)});
-            break :blk 128 +% @as(u8, @truncate(@intFromEnum(sig)));
+            std.debug.print("labelle: killed by signal {d}\n", .{@backingInt(sig)});
+            break :blk 128 +% @as(u8, @truncate(@backingInt(sig)));
         },
         .stopped => |sig| blk: {
-            std.debug.print("labelle: stopped by signal {d}\n", .{@intFromEnum(sig)});
-            break :blk 128 +% @as(u8, @truncate(@intFromEnum(sig)));
+            std.debug.print("labelle: stopped by signal {d}\n", .{@backingInt(sig)});
+            break :blk 128 +% @as(u8, @truncate(@backingInt(sig)));
         },
         .unknown => |val| blk: {
             std.debug.print("labelle: unknown termination {d}\n", .{val});
@@ -256,6 +256,17 @@ fn exitStatus(term: std.process.Child.Term) u8 {
 // already decodes the full multi-node format (incl. the runner's
 // "steps" node — unit-tested against synthesized packets), so richer
 // data lights up without code changes once a fixed Zig lands.
+//
+// Zig 0.17.1 (re-measured the same way): the wire format is unchanged
+// (`Node.Storage`, 120-byte names, the 0xFFFFFFFF IPC marker), and the
+// maker's "steps" tree still does not reach the fd, so `step`/`total`
+// stay null. What changed is the frontend's own subtree: 0.17 no longer
+// compiles a build runner per project. Its root node is "Compiling maker
+// (first time setup)" and it appears once per toolchain + global cache
+// (966 kB of packets on a cold global cache); every later `zig build`,
+// including a cold project build, writes 0 bytes. So under 0.17 the feed
+// is heartbeats only in practice, where 0.16 at least named the build
+// script compile whenever build.zig changed.
 //
 // Why the `/usr/bin/env ZIG_PROGRESS=<fd>` argv wrapper instead of putting
 // the var in `environ_map`: `std.process.spawn` actively *strips* a
@@ -346,11 +357,11 @@ fn termToExitCode(term: anytype) u8 {
     return switch (term) {
         .exited => |code| code,
         .signal => |sig| blk: {
-            std.debug.print("labelle: killed by signal {d}\n", .{@intFromEnum(sig)});
+            std.debug.print("labelle: killed by signal {d}\n", .{@backingInt(sig)});
             break :blk 1;
         },
         .stopped => |sig| blk: {
-            std.debug.print("labelle: stopped by signal {d}\n", .{@intFromEnum(sig)});
+            std.debug.print("labelle: stopped by signal {d}\n", .{@backingInt(sig)});
             break :blk 1;
         },
         .unknown => |val| blk: {
@@ -381,7 +392,7 @@ pub fn runZigInheritProgress(
         return runZigInheritHeartbeat(allocator, cwd, argv, environ_map, reporter);
 
     var fd_env_buf: [32]u8 = undefined;
-    const fd_env = std.fmt.bufPrint(&fd_env_buf, "ZIG_PROGRESS={d}", .{fds[1]}) catch unreachable;
+    const fd_env = std.mem.print(&fd_env_buf, "ZIG_PROGRESS={d}", .{fds[1]}) catch unreachable;
 
     var wrapped: std.ArrayList([]const u8) = .empty;
     defer wrapped.deinit(allocator);
@@ -509,7 +520,7 @@ pub fn appendRunOptionEnv(
         try extras.append(allocator, .{ .key = "LABELLE_SCREENSHOT_PATH", .value = path });
         if (opts.screenshot_after_ns) |ns| {
             const sec_f64 = @as(f64, @floatFromInt(ns)) / @as(f64, std.time.ns_per_s);
-            const sec_str = try std.fmt.bufPrint(sec_buf, "{d:.3}", .{sec_f64});
+            const sec_str = try std.mem.print(sec_buf, "{d:.3}", .{sec_f64});
             try extras.append(allocator, .{ .key = "LABELLE_SCREENSHOT_AFTER_SEC", .value = sec_str });
         }
     }
@@ -699,7 +710,7 @@ fn msFromNs(ns: u64) u32 {
 fn taskkillTree(allocator: std.mem.Allocator, pid: std.os.windows.DWORD) void {
     _ = allocator;
     var pid_buf: [16]u8 = undefined;
-    const pid_str = std.fmt.bufPrint(&pid_buf, "{d}", .{pid}) catch return;
+    const pid_str = std.mem.print(&pid_buf, "{d}", .{pid}) catch return;
     const argv = [_][]const u8{ "taskkill", "/F", "/T", "/PID", pid_str };
     const io = config.globalIo();
     var kill_child = std.process.spawn(io, .{
@@ -765,6 +776,15 @@ pub fn fixFingerprint(allocator: std.mem.Allocator, project_dir: []const u8, out
     // fingerprint — swallowing the real build into this probe (~0.15s vs
     // minutes; found while wiring the cli#284 progress feed, which showed
     // the cold compile landing inside the "generate" phase).
+    // Checked against Zig 0.17.1, where `zig build` moved into the build
+    // system and build.zig runs in a separate configurer: the manifest is
+    // still validated before configuration, the message still reads
+    // `invalid fingerprint: 0x…; if this is a new or forked package, use
+    // this value: 0x…` on stderr (now with a cwd-relative `build.zig.zon`
+    // path instead of an absolute one), and the exit status is still 1.
+    // A manifest with NO fingerprint reports `suggested value: 0x…`
+    // instead, in 0.16 and 0.17 alike; this probe does not handle that
+    // case (the assembler always emits one).
     // The target owner's `build_options` (wire 1.6.0+) reach the probe too:
     // it configures the generated build, as the compile will.
     var args_arena = std.heap.ArenaAllocator.init(allocator);

@@ -259,12 +259,12 @@ test "provider github: accept is bound to the recorded preview" {
     // field is rejected by name, the lock is never written, and the stale
     // preview stays so the diagnostic can be compared against it.
     var repointed = fx.pin;
-    repointed.commit = "2" ** 40;
+    repointed.commit = &@as([40]u8, @splat('2'));
     try fx.publish(a, repointed);
     try std.testing.expectError(error.ProviderPreviewMismatch, fx.run(a, true));
     try std.testing.expect(!try fx.exists(a, lock_name));
     var rehashed = fx.pin;
-    rehashed.sha256 = "0" ** 64;
+    rehashed.sha256 = &@as([64]u8, @splat('0'));
     try fx.publish(a, rehashed);
     try std.testing.expectError(error.ProviderPreviewMismatch, fx.run(a, true));
     try std.testing.expect(!try fx.exists(a, lock_name));
@@ -318,7 +318,7 @@ test "provider github: an edited preview file fails its digest and is not accept
     const path = try std.fs.path.join(a, &.{ fx.root, preview_name });
     const original = try read(a, path, 1024 * 1024);
     // Same shape, one hex digit of the reviewed commit changed: the digest no longer verifies.
-    const edited = try std.mem.replaceOwned(u8, a, original, fx.pin.commit, "2" ** 40);
+    const edited = try std.mem.replaceOwned(u8, a, original, fx.pin.commit, &@as([40]u8, @splat('2')));
     try std.testing.expect(!std.mem.eql(u8, original, edited));
     try std.Io.Dir.cwd().writeFile(config.globalIo(), .{ .sub_path = path, .data = edited });
     try std.testing.expectError(error.ProviderPreviewCorrupt, loadPreview(a, fx.root));

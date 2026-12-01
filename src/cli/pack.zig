@@ -432,7 +432,7 @@ const Capture = struct {
     buf: *std.ArrayList(u8),
     gpa: std.mem.Allocator,
     fn print(self: @This(), comptime fmt: []const u8, args: anytype) !void {
-        const s = try std.fmt.allocPrint(self.gpa, fmt, args);
+        const s = try self.gpa.print(fmt, args);
         defer self.gpa.free(s);
         try self.buf.appendSlice(self.gpa, s);
     }

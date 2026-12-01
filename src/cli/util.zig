@@ -11,6 +11,41 @@ pub fn dirExists(path: []const u8) bool {
     return stat.kind == .directory;
 }
 
+/// `std.zon.parse.fromSlice` for callers that do not report ZON diagnostics.
+///
+/// Zig 0.17 made the diagnostics out-parameter mandatory and allocates the
+/// result in an arena with no per-value `free` (0.16's `fromSliceAlloc` +
+/// `std.zon.parse.free` pair is gone). So `arena` must really be one, or an
+/// allocator whose owner releases everything at once: nothing returned here
+/// can be freed on its own. It also serves the parser's scratch allocations.
+pub fn parseZon(
+    comptime T: type,
+    arena: std.mem.Allocator,
+    source: [:0]const u8,
+    options: struct { ignore_unknown_fields: bool = false },
+) error{ OutOfMemory, ParseZon }!T {
+    var diagnostics: std.zon.parse.Diagnostics = undefined;
+    return std.zon.parse.fromSlice(T, .{
+        .gpa = arena,
+        .arena = arena,
+        .source = source,
+        .diagnostics = &diagnostics,
+        .ignore_unknown_fields = options.ignore_unknown_fields,
+    });
+}
+
+/// The declared default of struct field `name`, or null when it has none.
+/// Tests use it to assert that a seam's default IS the production function.
+/// (Zig 0.17: `@typeInfo` struct info is struct-of-arrays and
+/// `std.meta.fieldInfo` is deprecated.)
+pub fn fieldDefault(comptime T: type, comptime name: []const u8) ?@FieldType(T, name) {
+    const info = @typeInfo(T).@"struct";
+    inline for (info.field_names, info.field_attrs) |field_name, attrs| {
+        if (comptime std.mem.eql(u8, field_name, name)) return attrs.defaultValue(@FieldType(T, name));
+    }
+    @compileError("no field '" ++ name ++ "' in " ++ @typeName(T));
+}
+
 /// True if `data`'s SHA-256 equals the lowercase-hex `expected` (64 chars).
 /// Pure — verifies provisioned-toolchain downloads before use.
 pub fn sha256Matches(data: []const u8, expected_hex: []const u8) bool {
@@ -39,7 +74,7 @@ test "sha256Matches verifies known vectors" {
 pub fn getTempFilePath(allocator: std.mem.Allocator, name: []const u8) ![]const u8 {
     const builtin = @import("builtin");
     const env = config.globalEnviron();
-    const tmp_base: []const u8 = if (builtin.os.tag == .windows)
+    const tmp_base: []const u8 = if (builtin.target.os.tag == .windows)
         env.getAlloc(allocator, "TEMP") catch
             env.getAlloc(allocator, "TMP") catch
             try allocator.dupe(u8, "C:\\Windows\\Temp")

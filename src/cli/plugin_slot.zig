@@ -40,7 +40,7 @@ const path_key = @import("plugin_path_key.zig");
 /// failing. The archive slot comes from `plugin_path_key`, the mirror of the
 /// assembler's builder, so the two still agree on every usable spelling.
 pub fn resolveRemotePlugin(allocator: std.mem.Allocator, dep: project_config.PluginDep) ![]const u8 {
-    return resolveRemotePluginFor(allocator, builtin.os.tag, dep);
+    return resolveRemotePluginFor(allocator, builtin.target.os.tag, dep);
 }
 
 /// `resolveRemotePlugin` judged by `os`'s file-name rules (tests pin it).
@@ -99,7 +99,7 @@ pub fn slotKey(allocator: std.mem.Allocator, repo: []const u8, name: []const u8)
         }
     }
     const readable = if (label.items.len == 0) "plugin" else label.items;
-    return std.fmt.allocPrint(allocator, "{s}-{x:0>16}", .{ readable, hasher.final() });
+    return allocator.print("{s}-{x:0>16}", .{ readable, hasher.final() });
 }
 
 /// The checkout an EXPLICIT override names for `dep`, when its slot and
@@ -219,7 +219,7 @@ test "plugin slot: an EXPLICIT override wins, a discovered one or a dead source 
     defer a.free(checkout);
     const marker_rel = "packages/local.origins/plugins/debug-ce1b0657dc37ae68";
 
-    const explicit = try std.fmt.allocPrint(a, "# labelle local cache slot\nsource = {s}\nrevision = unknown\npinned = 0.1.0\nmode = explicit\n", .{checkout});
+    const explicit = try a.print("# labelle local cache slot\nsource = {s}\nrevision = unknown\npinned = 0.1.0\nmode = explicit\n", .{checkout});
     defer a.free(explicit);
     try tmp.dir.writeFile(io, .{ .sub_path = marker_rel, .data = explicit });
     // Folded in at load time: the dep becomes LOCAL to its checkout for
@@ -247,7 +247,7 @@ test "plugin slot: an EXPLICIT override wins, a discovered one or a dead source 
     try testing.expect(!deps[0].isLocal());
 
     // A discovered slot is the assembler's monorepo business, not ours.
-    const discovered = try std.fmt.allocPrint(a, "source = {s}\nmode = discovered\n", .{checkout});
+    const discovered = try a.print("source = {s}\nmode = discovered\n", .{checkout});
     defer a.free(discovered);
     try tmp.dir.writeFile(io, .{ .sub_path = marker_rel, .data = discovered });
     try testing.expect(try explicitOverrideSource(a, debug_dep) == null);
@@ -300,7 +300,7 @@ test "plugin slot: an unnameable repo/version/subdir is refused before any path 
     }
 
     // The host entry point applies the host's rule.
-    if (builtin.os.tag == .windows) {
+    if (builtin.target.os.tag == .windows) {
         try testing.expectError(error.UnusableCachePath, resolveRemotePlugin(a, git));
     } else {
         const host = try resolveRemotePlugin(a, git);

@@ -285,7 +285,7 @@ pub const RelayOwnershipSpec = struct {
         sink: ?std.Io.File = null,
 
         fn begin(f: *Fixture) !void {
-            if (builtin.os.tag == .windows) return error.SkipZigTest;
+            if (builtin.target.os.tag == .windows) return error.SkipZigTest;
             const fds = try std.Io.Threaded.pipe2(.{ .CLOEXEC = true });
             const read_end: std.Io.File = .{ .handle = fds[0], .flags = .{ .nonblocking = false } };
             f.hooks.write_end = .{ .handle = fds[1], .flags = .{ .nonblocking = false } };
@@ -343,7 +343,7 @@ pub const RelayOwnershipSpec = struct {
     }
 
     test "a partial line is written out at finish, before the handover" {
-        if (builtin.os.tag == .windows) return error.SkipZigTest;
+        if (builtin.target.os.tag == .windows) return error.SkipZigTest;
         const io = std.testing.io;
         const sink_fds = try std.Io.Threaded.pipe2(.{ .CLOEXEC = true });
         const sink_read: std.Io.File = .{ .handle = sink_fds[0], .flags = .{ .nonblocking = false } };

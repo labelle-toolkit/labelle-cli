@@ -430,10 +430,8 @@ fn readDeclaredResources(
     defer allocator.free(path);
     const raw = std.Io.Dir.cwd().readFileAlloc(config.globalIo(), path, allocator, .limited(1024 * 1024)) catch return null;
     defer allocator.free(raw);
-    const source = allocator.dupeZ(u8, raw) catch return null;
-    const parsed = std.zon.parse.fromSliceAlloc(ManifestResources, allocator, source, null, .{
-        .ignore_unknown_fields = true,
-    }) catch {
+    const source = allocator.dupeSentinel(u8, raw, 0) catch return null;
+    const parsed = util.parseZon(ManifestResources, allocator, source, .{ .ignore_unknown_fields = true }) catch {
         std.debug.print("labelle astc: could not parse {s} — skipping its resources\n", .{path});
         return null;
     };
@@ -625,9 +623,9 @@ fn existingOutputInodeKey(allocator: std.mem.Allocator, io: std.Io, path: []cons
     const cwd = std.Io.Dir.cwd();
     const file = cwd.openFile(io, path, .{}) catch return null;
     defer file.close(io);
-    const identity = if (builtin.os.tag == .windows)
+    const identity = if (builtin.target.os.tag == .windows)
         windowsFileIdentity(file.handle) catch return null
-    else if (comptime usesPosixFileIdentity(builtin.os.tag))
+    else if (comptime usesPosixFileIdentity(builtin.target.os.tag))
         posixFileIdentity(file.handle) catch return null
     else
         return null;
@@ -639,11 +637,11 @@ fn existingOutputInodeKey(allocator: std.mem.Allocator, io: std.Io, path: []cons
 /// still get deterministic collision behavior.
 fn sourceIdentityKey(allocator: std.mem.Allocator, io: std.Io, path: []const u8) ![]u8 {
     if (existingOutputInodeKey(allocator, io, path)) |key| return key;
-    return std.fmt.allocPrint(allocator, "@path:{s}", .{path});
+    return allocator.print("@path:{s}", .{path});
 }
 
 fn fileIdentityKey(allocator: std.mem.Allocator, identity: FileIdentity) ?[]u8 {
-    return std.fmt.allocPrint(allocator, "@file:{d}:{d}", .{ identity.volume, identity.inode }) catch null;
+    return allocator.print("@file:{d}:{d}", .{ identity.volume, identity.inode }) catch null;
 }
 
 /// Hosts whose file identity comes from `posixFileIdentity`: every Darwin
@@ -685,7 +683,7 @@ test "usesPosixFileIdentity keeps the historical host set" {
 }
 
 fn posixFileIdentity(handle: std.posix.fd_t) !FileIdentity {
-    if (builtin.os.tag == .linux) {
+    if (builtin.target.os.tag == .linux) {
         var stat: std.os.linux.Statx = undefined;
         const result = std.c.statx(
             handle,
@@ -862,9 +860,9 @@ fn measureDirCaseInsensitive(io: std.Io, dir: *const std.Io.Dir, tag: []const u8
         io.random(&random_buf);
         const suffix = std.mem.readInt(u64, &random_buf, .little) ^ case_probe_serial.fetchAdd(1, .monotonic);
         var upper_buf: [std.fs.max_name_bytes]u8 = undefined;
-        const upper = std.fmt.bufPrint(&upper_buf, "{s}-{x}-UPPER", .{ tag, suffix }) catch return false;
+        const upper = std.mem.print(&upper_buf, "{s}-{x}-UPPER", .{ tag, suffix }) catch return false;
         var lower_buf: [std.fs.max_name_bytes]u8 = undefined;
-        const lower = std.fmt.bufPrint(&lower_buf, "{s}-{x}-upper", .{ tag, suffix }) catch return false;
+        const lower = std.mem.print(&lower_buf, "{s}-{x}-upper", .{ tag, suffix }) catch return false;
 
         const upper_file = dir.createFile(io, upper, .{ .exclusive = true }) catch |err| switch (err) {
             error.PathAlreadyExists => continue,
@@ -1018,7 +1016,7 @@ test "file identity key distinguishes devices with reused inode numbers" {
 }
 
 test "linux file identity rejects statx results without an inode bit" {
-    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
     var stat: std.os.linux.Statx = undefined;
     stat.mask = .{};
     stat.dev_major = 1;
@@ -1033,7 +1031,7 @@ test "linux file identity rejects statx results without an inode bit" {
 }
 
 test "conflictingBlockPin: symlinked texture dirs share one output" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
     var tmp = std.testing.tmpDir(.{});
@@ -1054,7 +1052,7 @@ test "conflictingBlockPin: symlinked texture dirs share one output" {
 }
 
 test "conflictingBlockPin: source symlink keeps its declared output name" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
     var tmp = std.testing.tmpDir(.{});
@@ -1073,7 +1071,7 @@ test "conflictingBlockPin: source symlink keeps its declared output name" {
 }
 
 test "conflictingBlockPin: existing .astc reached through a symlink alias clashes" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
     var tmp = std.testing.tmpDir(.{});
@@ -1095,7 +1093,7 @@ test "conflictingBlockPin: existing .astc reached through a symlink alias clashe
 }
 
 test "conflictingBlockPin: hardlinked existing outputs share one inode key" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
     var tmp = std.testing.tmpDir(.{});
@@ -1119,7 +1117,7 @@ test "conflictingBlockPin: hardlinked existing outputs share one inode key" {
 }
 
 test "conflictingBlockPin: distinct sources sharing an output clash at the same block" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
     var tmp = std.testing.tmpDir(.{});
@@ -1144,7 +1142,7 @@ test "conflictingBlockPin: distinct sources sharing an output clash at the same 
 }
 
 test "conflictingBlockPin: not-yet-created outputs through symlink aliases clash" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
     var tmp = std.testing.tmpDir(.{});
@@ -1165,7 +1163,7 @@ test "conflictingBlockPin: not-yet-created outputs through symlink aliases clash
 }
 
 test "conflictingBlockPin: matching blocks through symlink aliases are fine" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
     var tmp = std.testing.tmpDir(.{});
@@ -1316,7 +1314,7 @@ test "conflictingBlockPin: case aliases with matching blocks are fine on case-in
 }
 
 test "conflictingBlockPin: multi-level missing outputs through symlink aliases clash" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
     var tmp = std.testing.tmpDir(.{});
@@ -1337,7 +1335,7 @@ test "conflictingBlockPin: multi-level missing outputs through symlink aliases c
 }
 
 test "nearestExistingRealPath: walks past missing dirs and resolves symlink aliases" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
     var tmp = std.testing.tmpDir(.{});
@@ -1384,7 +1382,7 @@ test "conflictingBlockPin: injected case-insensitive probe clashes case aliases"
 }
 
 test "conflictingBlockPin: dangling output symlink aliases share one key" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
     var tmp = std.testing.tmpDir(.{});
@@ -1407,7 +1405,7 @@ test "conflictingBlockPin: dangling output symlink aliases share one key" {
 }
 
 test "conflictingBlockPin: existing output symlink aliases share one inode key" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
     var tmp = std.testing.tmpDir(.{});
@@ -1588,7 +1586,7 @@ test "a current sibling survives a failed-encoder run; a stale one does not" {
 test "an undeletable stale sibling is a fatal error, not a silent PNG fallback" {
     // POSIX-only: a read-only directory is how we make the unlink fail. Root
     // ignores directory permissions, so the premise can't be staged there.
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     if (std.c.getuid() == 0) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
@@ -1622,4 +1620,4 @@ test "an undeletable stale sibling is a fatal error, not a silent PNG fallback" 
 
 const test_narrow_caps: convert.BackendCaps = .{};
 const test_wide_caps: convert.BackendCaps = .{ .blocks = .initMany(&.{ .@"4x4", .@"8x8" }), .default_block = .@"8x8" };
-const test_full_caps: convert.BackendCaps = .{ .blocks = .initFull(), .default_block = .@"8x8" };
+const test_full_caps: convert.BackendCaps = .{ .blocks = .full, .default_block = .@"8x8" };

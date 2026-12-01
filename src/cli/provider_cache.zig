@@ -41,11 +41,11 @@ pub fn canonicalId(a: std.mem.Allocator, dep: project.PluginDep, real_dir: []con
         var digest: [32]u8 = undefined;
         std.crypto.hash.sha2.Sha256.hash(key, &digest, .{});
         const hex = std.fmt.bytesToHex(digest[0..16].*, .lower);
-        return std.fmt.allocPrint(a, "local/{s}-{s}", .{ try readableName(a, basename(real_dir)), &hex });
+        return a.print("local/{s}-{s}", .{ try readableName(a, basename(real_dir)), &hex });
     }
     const repo = try github.projectRepo(dep.repo);
     const slash = std.mem.indexOfScalar(u8, repo, '/').?;
-    return std.fmt.allocPrint(a, "{s}/{s}/{s}", .{
+    return a.print("{s}/{s}/{s}", .{
         github_host,
         try segment(a, repo[0..slash]),
         try segment(a, repo[slash + 1 ..]),
@@ -79,16 +79,16 @@ fn segment(a: std.mem.Allocator, raw: []const u8) ![]const u8 {
     var out = try std.ascii.allocLowerString(a, raw);
     if (contract.windowsReservedDeviceName(out)) {
         const dot = std.mem.indexOfScalar(u8, out, '.') orelse out.len;
-        out = try std.fmt.allocPrint(a, "{s}~{s}", .{ out[0..dot], out[dot..] });
+        out = try a.print("{s}~{s}", .{ out[0..dot], out[dot..] });
     }
-    if (std.mem.endsWith(u8, out, ".")) out = try std.fmt.allocPrint(a, "{s}~", .{out});
+    if (std.mem.endsWith(u8, out, ".")) out = try a.print("{s}~", .{out});
     return out;
 }
 
 /// `<cache_root>/providers/<canonical id>/`, with the host's separators.
 /// Pure: the caller creates it.
 pub fn dirPath(a: std.mem.Allocator, cache_root: []const u8, dep: project.PluginDep, real_dir: []const u8) ![]const u8 {
-    const id = try canonicalId(a, dep, real_dir, builtin.os.tag == .windows);
+    const id = try canonicalId(a, dep, real_dir, builtin.target.os.tag == .windows);
     var parts: std.ArrayList([]const u8) = .empty;
     try parts.appendSlice(a, &.{ cache_root, providers_dir });
     var it = std.mem.splitScalar(u8, id, '/');
@@ -129,13 +129,13 @@ test "provider cache: a pinned provider is keyed by its normalised repository" {
     var names: std.ArrayList([]const u8) = .empty;
     try names.appendSlice(a, &.{ "con", "prn", "aux", "nul", "conin$", "conout$" });
     for (1..10) |n| {
-        try names.append(a, try std.fmt.allocPrint(a, "com{d}", .{n}));
-        try names.append(a, try std.fmt.allocPrint(a, "lpt{d}", .{n}));
+        try names.append(a, try a.print("com{d}", .{n}));
+        try names.append(a, try a.print("lpt{d}", .{n}));
     }
     for (names.items) |name| {
         for ([_][]const u8{ "", ".tools", ".tar.gz", "." }) |suffix| {
             for ([_]bool{ false, true }) |upper| {
-                const raw = try std.fmt.allocPrint(a, "{s}{s}", .{ name, suffix });
+                const raw = try a.print("{s}{s}", .{ name, suffix });
                 if (upper) _ = std.ascii.upperString(raw, raw);
                 const escaped = try segment(a, raw);
                 try std.testing.expect(!contract.windowsReservedDeviceName(escaped));
@@ -178,7 +178,7 @@ test "provider cache: the directory sits under the cache root's providers/" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const root = if (builtin.os.tag == .windows) "C:\\home" else "/home";
+    const root = if (builtin.target.os.tag == .windows) "C:\\home" else "/home";
     const got = try dirPath(a, root, .{ .name = "probe", .repo = "github.com/o/n", .version = "1.0.0" }, "/unused");
     try std.testing.expectEqualStrings(try std.fs.path.join(a, &.{ root, "providers", "github.com", "o", "n" }), got);
 }

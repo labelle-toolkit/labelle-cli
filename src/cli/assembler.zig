@@ -25,7 +25,10 @@ const std = @import("std");
 /// project the current assembler line refuses to build). The
 /// released-path smoke test in ci.yml (init with NO local overrides →
 /// generate → build) fails if this constant rots again.
-pub const DEFAULT_ASSEMBLER_VERSION = "0.120.0";
+///
+/// 0.128.0 is the first assembler release built with, and generating for,
+/// Zig 0.17.1 (core 3 / engine 5 / gfx 3); it pairs with `versions.zon`.
+pub const DEFAULT_ASSEMBLER_VERSION = "0.128.0";
 const builtin = @import("builtin");
 const asm_cache = @import("asm_cache.zig");
 const compatibility = @import("compatibility.zig");
@@ -139,29 +142,29 @@ fn resolveLocalAssembler(allocator: std.mem.Allocator, rel_path: []const u8, pro
 
 /// Platform/arch names used in the release URL.
 fn osName() error{UnsupportedPlatform}![]const u8 {
-    return switch (builtin.os.tag) {
+    return switch (builtin.target.os.tag) {
         .macos => "macos",
         .linux => "linux",
         .windows => "windows",
         else => {
-            std.debug.print("labelle: unsupported OS for assembler download: {s}\n", .{@tagName(builtin.os.tag)});
+            std.debug.print("labelle: unsupported OS for assembler download: {s}\n", .{@tagName(builtin.target.os.tag)});
             return error.UnsupportedPlatform;
         },
     };
 }
 
 fn archName() error{UnsupportedPlatform}![]const u8 {
-    return switch (builtin.cpu.arch) {
+    return switch (builtin.target.cpu.arch) {
         .aarch64 => "aarch64",
         .x86_64 => "x86_64",
         else => {
-            std.debug.print("labelle: unsupported architecture for assembler download: {s}\n", .{@tagName(builtin.cpu.arch)});
+            std.debug.print("labelle: unsupported architecture for assembler download: {s}\n", .{@tagName(builtin.target.cpu.arch)});
             return error.UnsupportedPlatform;
         },
     };
 }
 
-const exe_suffix = if (builtin.os.tag == .windows) ".exe" else "";
+const exe_suffix = if (builtin.target.os.tag == .windows) ".exe" else "";
 const exe_name = "labelle-assembler" ++ exe_suffix;
 
 /// Look up `asset`'s expected digest in a `SHA256SUMS` body.
@@ -224,13 +227,13 @@ fn verifyAgainstManifest(
     path: []const u8,
 ) !?[64]u8 {
     const io = config.globalIo();
-    const manifest_url = try std.fmt.allocPrint(allocator, "{s}/v{s}/SHA256SUMS", .{
+    const manifest_url = try allocator.print("{s}/v{s}/SHA256SUMS", .{
         releaseBase(),
         version,
     });
     defer allocator.free(manifest_url);
 
-    const manifest_path = try std.fmt.allocPrint(allocator, "{s}.sha256sums", .{path});
+    const manifest_path = try allocator.print("{s}.sha256sums", .{path});
     defer allocator.free(manifest_path);
     defer std.Io.Dir.cwd().deleteFile(io, manifest_path) catch {};
 
@@ -324,12 +327,12 @@ fn verifyAgainstManifest(
 pub fn downloadAssembler(allocator: std.mem.Allocator, version: []const u8, dest_path: []const u8) !void {
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const asset = try std.fmt.allocPrint(allocator, "labelle-assembler-{s}-{s}", .{
+    const asset = try allocator.print("labelle-assembler-{s}-{s}", .{
         try osName(),
         try archName(),
     });
     defer allocator.free(asset);
-    const url = try std.fmt.allocPrint(allocator, "{s}/v{s}/{s}", .{
+    const url = try allocator.print("{s}/v{s}/{s}", .{
         releaseBase(),
         version,
         asset,
@@ -401,7 +404,7 @@ pub fn downloadAssembler(allocator: std.mem.Allocator, version: []const u8, dest
 
     // Executable BEFORE it is published: the moment `dest_path` exists a
     // concurrent labelle may run it, so it must never appear without +x.
-    if (builtin.os.tag != .windows) {
+    if (builtin.target.os.tag != .windows) {
         if (cwd.openFile(io, part_path, .{})) |file| {
             defer file.close(io);
             file.setPermissions(io, .fromMode(0o755)) catch |err| {
@@ -613,10 +616,9 @@ fn missingLocalAssemblerMessage(
     const anchored_elsewhere = !std.fs.path.isAbsolute(written) and
         if (project_root) |r| !std.mem.eql(u8, r, project_dir) else false;
     if (!anchored_elsewhere) {
-        return std.fmt.allocPrint(allocator, "labelle: local assembler path '{s}' does not exist: {any}", .{ resolved, err });
+        return allocator.print("labelle: local assembler path '{s}' does not exist: {any}", .{ resolved, err });
     }
-    return std.fmt.allocPrint(
-        allocator,
+    return allocator.print(
         "labelle: local assembler path '{s}' does not exist (resolved to '{s}'): {any}\n" ++
             "         Relative local: paths resolve from the main checkout\n" ++
             "         ('{s}'), not this worktree ('{s}').\n" ++
@@ -767,7 +769,7 @@ pub const MissingLocalAssemblerMessage = struct {
         defer alloc.free(main_abs);
         const wt_abs = try tmp.dir.realPathFileAlloc(io, "wt", alloc);
         defer alloc.free(wt_abs);
-        const linkfile = try std.fmt.allocPrint(alloc, "gitdir: {s}/.git/worktrees/wt\n", .{main_abs});
+        const linkfile = try alloc.print("gitdir: {s}/.git/worktrees/wt\n", .{main_abs});
         defer alloc.free(linkfile);
         try tmp.dir.writeFile(io, .{ .sub_path = "wt/.git", .data = linkfile });
 
@@ -775,7 +777,7 @@ pub const MissingLocalAssemblerMessage = struct {
         defer alloc.free(root);
         const msg = try missingLocalAssemblerMessage(alloc, "../missing", "x", wt_abs, root, error.FileNotFound);
         defer alloc.free(msg);
-        const expected = try std.fmt.allocPrint(alloc, "('{s}'), not this worktree ('{s}')", .{ main_abs, wt_abs });
+        const expected = try alloc.print("('{s}'), not this worktree ('{s}')", .{ main_abs, wt_abs });
         defer alloc.free(expected);
         try std.testing.expect(std.mem.indexOf(u8, msg, expected) != null);
     }
@@ -814,7 +816,7 @@ pub const ResolveProjectRoot = struct {
         const wt_abs = try tmp.dir.realPathFileAlloc(io, "wt", alloc);
         defer alloc.free(wt_abs);
 
-        const linkfile = try std.fmt.allocPrint(alloc, "gitdir: {s}/.git/worktrees/wt\n", .{main_abs});
+        const linkfile = try alloc.print("gitdir: {s}/.git/worktrees/wt\n", .{main_abs});
         defer alloc.free(linkfile);
         try tmp.dir.writeFile(io, .{ .sub_path = "wt/.git", .data = linkfile });
 
@@ -875,7 +877,7 @@ pub const ResolveProjectRoot = struct {
         const sub_abs = try tmp.dir.realPathFileAlloc(io, "super/sub", alloc);
         defer alloc.free(sub_abs);
 
-        const linkfile = try std.fmt.allocPrint(alloc, "gitdir: {s}/.git/modules/sub\n", .{super_abs});
+        const linkfile = try alloc.print("gitdir: {s}/.git/modules/sub\n", .{super_abs});
         defer alloc.free(linkfile);
         try tmp.dir.writeFile(io, .{ .sub_path = "super/sub/.git", .data = linkfile });
 
@@ -923,8 +925,7 @@ pub const ResolveProjectRoot = struct {
         const wt_abs = try tmp.dir.realPathFileAlloc(io, "wt", alloc);
         defer alloc.free(wt_abs);
 
-        const linkfile = try std.fmt.allocPrint(
-            alloc,
+        const linkfile = try alloc.print(
             "gitdir: {s}/.git/worktrees/wt\ncommondir: {s}/.git\n",
             .{ main_abs, main_abs },
         );
@@ -1042,9 +1043,9 @@ pub const ConcurrentDownload = struct {
         std.mem.replaceScalar(u8, fwd, '\\', '/');
         // `file:///C:/x` on Windows, `file:///tmp/x` elsewhere.
         return if (fwd.len > 0 and fwd[0] == '/')
-            std.fmt.allocPrint(a, "file://{s}", .{fwd})
+            a.print("file://{s}", .{fwd})
         else
-            std.fmt.allocPrint(a, "file:///{s}", .{fwd});
+            a.print("file:///{s}", .{fwd});
     }
 
     fn haveCurl() bool {
@@ -1075,7 +1076,7 @@ pub const ConcurrentDownload = struct {
         defer a.free(root);
 
         // Release fixture: <root>/rel/v9.9.9/{<asset>, SHA256SUMS}.
-        const asset = try std.fmt.allocPrint(a, "labelle-assembler-{s}-{s}", .{ try osName(), try archName() });
+        const asset = try a.print("labelle-assembler-{s}-{s}", .{ try osName(), try archName() });
         defer a.free(asset);
         const rel_dir = try std.fs.path.join(a, &.{ root, "rel", "v" ++ fixture_version });
         defer a.free(rel_dir);
@@ -1089,7 +1090,7 @@ pub const ConcurrentDownload = struct {
         try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = asset_path, .data = payload });
         const sha = try @import("provider_github/files.zig").sha256Hex(a, payload);
         defer a.free(sha);
-        const sums = try std.fmt.allocPrint(a, "{s}  {s}\n", .{ sha, asset });
+        const sums = try a.print("{s}  {s}\n", .{ sha, asset });
         defer a.free(sums);
         const sums_path = try std.fs.path.join(a, &.{ rel_dir, "SHA256SUMS" });
         defer a.free(sums_path);
@@ -1136,7 +1137,7 @@ pub const ConcurrentDownload = struct {
         defer tmp.cleanup();
         const root = try tmp.dir.realPathFileAlloc(io, ".", a);
         defer a.free(root);
-        const asset = try std.fmt.allocPrint(a, "labelle-assembler-{s}-{s}", .{ try osName(), try archName() });
+        const asset = try a.print("labelle-assembler-{s}-{s}", .{ try osName(), try archName() });
         defer a.free(asset);
         const rel_dir = try std.fs.path.join(a, &.{ root, "rel", "v" ++ fixture_version });
         defer a.free(rel_dir);
@@ -1144,7 +1145,7 @@ pub const ConcurrentDownload = struct {
         const asset_path = try std.fs.path.join(a, &.{ rel_dir, asset });
         defer a.free(asset_path);
         try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = asset_path, .data = "tampered" });
-        const sums = try std.fmt.allocPrint(a, "{s}  {s}\n", .{ "0" ** 64, asset });
+        const sums = try a.print("{s}  {s}\n", .{ &@as([64]u8, @splat('0')), asset });
         defer a.free(sums);
         const sums_path = try std.fs.path.join(a, &.{ rel_dir, "SHA256SUMS" });
         defer a.free(sums_path);
@@ -1161,7 +1162,7 @@ pub const ConcurrentDownload = struct {
         const dest = try std.fs.path.join(a, &.{ ver_dir, exe_name });
         defer a.free(dest);
         try std.Io.Dir.cwd().createDirPath(io, ver_dir);
-        const lock_path = try std.fmt.allocPrint(a, "{s}.lock", .{dest});
+        const lock_path = try a.print("{s}.lock", .{dest});
         defer a.free(lock_path);
         try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = lock_path, .data = "" });
 

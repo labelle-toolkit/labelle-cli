@@ -62,7 +62,6 @@
 ///   2 — IO error (could not open project / files / dirs)
 ///
 /// Read-only. The audit never modifies project files.
-
 const std = @import("std");
 const config = @import("config.zig");
 
@@ -839,7 +838,7 @@ fn walkB2(
                 const saved = path_buf.items.len;
                 defer path_buf.shrinkRetainingCapacity(saved);
                 var buf: [32]u8 = undefined;
-                const idx = std.fmt.bufPrint(&buf, "/{d}", .{i}) catch unreachable;
+                const idx = std.mem.print(&buf, "/{d}", .{i}) catch unreachable;
                 try path_buf.appendSlice(arena, idx);
                 try walkB2(arena, item, file, path_buf, report);
             }
@@ -902,7 +901,7 @@ fn walkLegacyComponentsOnRef(
                 const saved = path_buf.items.len;
                 defer path_buf.shrinkRetainingCapacity(saved);
                 var buf: [32]u8 = undefined;
-                const idx = std.fmt.bufPrint(&buf, "/{d}", .{i}) catch unreachable;
+                const idx = std.mem.print(&buf, "/{d}", .{i}) catch unreachable;
                 try path_buf.appendSlice(arena, idx);
                 try walkLegacyComponentsOnRef(arena, item, file, path_buf, report);
             }
@@ -976,7 +975,7 @@ fn walkLegacyOverridesWrapper(
                 const saved = path_buf.items.len;
                 defer path_buf.shrinkRetainingCapacity(saved);
                 var buf: [32]u8 = undefined;
-                const idx = std.fmt.bufPrint(&buf, "/{d}", .{i}) catch unreachable;
+                const idx = std.mem.print(&buf, "/{d}", .{i}) catch unreachable;
                 try path_buf.appendSlice(arena, idx);
                 try walkLegacyOverridesWrapper(arena, item, file, path_buf, report);
             }

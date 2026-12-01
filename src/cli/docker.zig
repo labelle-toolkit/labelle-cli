@@ -7,21 +7,47 @@ const std = @import("std");
 const builtin = @import("builtin");
 const config = @import("config.zig");
 
-const ZIG_VERSION = "0.16.0";
+const zig_toolchain = @import("zig_toolchain.zig");
 
-const host_arch = switch (builtin.cpu.arch) {
+const host_arch = switch (builtin.target.cpu.arch) {
     .aarch64 => "aarch64",
     .x86_64 => "x86_64",
     else => @compileError("unsupported architecture for docker builds"),
 };
 
-const host_target = host_arch ++ "-" ++ @tagName(builtin.os.tag);
+const host_target = host_arch ++ "-" ++ @tagName(builtin.target.os.tag);
 
-// Download Zig from ziglang.org directly into the container.
-const install_zig = "apt-get update -qq > /dev/null && " ++
-    "apt-get install -y -qq curl xz-utils ca-certificates > /dev/null && " ++
-    "curl -fsSL https://ziglang.org/download/" ++ ZIG_VERSION ++ "/zig-x86_64-linux-" ++ ZIG_VERSION ++ ".tar.xz | tar -xJ -C /opt > /dev/null && " ++
-    "ln -sf /opt/zig-x86_64-linux-" ++ ZIG_VERSION ++ "/zig /usr/local/bin/zig";
+/// The shell that downloads Zig `version` from ziglang.org into the
+/// container. `version` is the one the PROJECT requires (its `zig_version`
+/// pin, else the one its engine builds with, else the CLI default): the same
+/// resolution a native build uses, so a project on an engine of the Zig 0.16
+/// era is not handed the CLI's newer default. It reaches a shell, so anything
+/// but a plain version string is refused. Caller owns the slice.
+fn installZigScript(allocator: std.mem.Allocator, version: []const u8) ![]u8 {
+    if (version.len == 0) return error.InvalidZigVersion;
+    for (version) |c| switch (c) {
+        '0'...'9', 'a'...'z', 'A'...'Z', '.', '-', '+' => {},
+        else => return error.InvalidZigVersion,
+    };
+    return allocator.print("apt-get update -qq > /dev/null && " ++
+        "apt-get install -y -qq curl xz-utils ca-certificates > /dev/null && " ++
+        "curl -fsSL https://ziglang.org/download/{0s}/zig-x86_64-linux-{0s}.tar.xz | tar -xJ -C /opt > /dev/null && " ++
+        "ln -sf /opt/zig-x86_64-linux-{0s}/zig /usr/local/bin/zig", .{version});
+}
+
+test "docker: the container installs the Zig version it is given, and refuses shell text" {
+    const a = std.testing.allocator;
+    const old = try installZigScript(a, "0.16.0");
+    defer a.free(old);
+    try std.testing.expect(std.mem.indexOf(u8, old, "/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz") != null);
+    try std.testing.expect(std.mem.indexOf(u8, old, zig_toolchain.DEFAULT_ZIG_VERSION) == null);
+    const new = try installZigScript(a, "0.17.1");
+    defer a.free(new);
+    try std.testing.expect(std.mem.indexOf(u8, new, "/opt/zig-x86_64-linux-0.17.1/zig") != null);
+    for ([_][]const u8{ "", "0.16.0; rm -rf /", "$(id)", "0.16.0 ", "a/b" }) |bad| {
+        try std.testing.expectError(error.InvalidZigVersion, installZigScript(a, bad));
+    }
+}
 
 /// Recursively copy a directory tree. `src` and `dst` are absolute paths.
 ///
@@ -180,7 +206,11 @@ fn sanitizeTarget(allocator: std.mem.Allocator, target: []const u8) ![]u8 {
 /// Run `zig build` inside a Docker container with inherited stdio, sharing
 /// the host Zig cache. macOS targets never get here: argument parsing refuses
 /// them (cli#471 X3). Returns the exit code of the docker process.
-pub fn runBuild(allocator: std.mem.Allocator, target_dir: []const u8, target_override: ?[]const u8, optimize: ?[]const u8) !u8 {
+pub fn runBuild(allocator: std.mem.Allocator, project_dir: []const u8, target_dir: []const u8, target_override: ?[]const u8, optimize: ?[]const u8) !u8 {
+    const required = try zig_toolchain.resolveRequiredVersion(allocator, project_dir);
+    defer allocator.free(required.version);
+    const install_zig = try installZigScript(allocator, required.version);
+    defer allocator.free(install_zig);
     const abs_target = try std.Io.Dir.cwd().realPathFileAlloc(config.globalIo(), target_dir, allocator);
     defer allocator.free(abs_target);
 
@@ -195,7 +225,7 @@ pub fn runBuild(allocator: std.mem.Allocator, target_dir: []const u8, target_ove
     const parent = std.fs.path.dirname(abs_target) orelse return error.InvalidPath;
     const subdir = std.fs.path.basename(abs_target);
 
-    const labelle_vol = try std.fmt.allocPrint(allocator, "{s}:/labelle", .{parent});
+    const labelle_vol = try allocator.print("{s}:/labelle", .{parent});
     defer allocator.free(labelle_vol);
 
     // Build the zig command with -Dtarget and optional -Doptimize flags.
@@ -205,18 +235,17 @@ pub fn runBuild(allocator: std.mem.Allocator, target_dir: []const u8, target_ove
     const effective_target: []const u8 = sanitized_target orelse host_target;
 
     const optimize_part = if (optimize) |opt|
-        try std.fmt.allocPrint(allocator, " -Doptimize={s}", .{opt})
+        try allocator.print(" -Doptimize={s}", .{opt})
     else
         null;
     defer if (optimize_part) |o| allocator.free(o);
 
-    const effective_cmd = try std.fmt.allocPrint(allocator, "zig build -Dtarget={s}{s}", .{ effective_target, optimize_part orelse "" });
+    const effective_cmd = try allocator.print("zig build -Dtarget={s}{s}", .{ effective_target, optimize_part orelse "" });
     defer allocator.free(effective_cmd);
 
     // Fix fingerprint: run build once to get the error, patch if needed, then build for real.
     // Only re-runs the build if a fingerprint was actually found and patched.
-    const script = try std.fmt.allocPrint(
-        allocator,
+    const script = try allocator.print(
         "{s} && cd /labelle/{s} && " ++
             "BUILD_OUT=$({s} 2>&1 || true) && " ++
             "FP=$(echo \"$BUILD_OUT\" | grep 'use this value:' | head -1 | sed 's/.*use this value: //') && " ++
@@ -229,7 +258,7 @@ pub fn runBuild(allocator: std.mem.Allocator, target_dir: []const u8, target_ove
     // Share the host Zig cache for pre-fetched packages.
     if (zigCacheDir(allocator)) |cache_dir| {
         defer allocator.free(cache_dir);
-        const cache_vol = try std.fmt.allocPrint(allocator, "{s}:/root/.cache/zig", .{cache_dir});
+        const cache_vol = try allocator.print("{s}:/root/.cache/zig", .{cache_dir});
         defer allocator.free(cache_vol);
 
         return spawnAndWait(allocator, &.{ "docker", "run", "--rm", "-v", labelle_vol, "-v", cache_vol, "ubuntu:24.04", "bash", "-c", script });
@@ -252,11 +281,11 @@ fn spawnAndWait(allocator: std.mem.Allocator, argv: []const []const u8) !u8 {
     return switch (term) {
         .exited => |code| code,
         .signal => |sig| {
-            std.debug.print("labelle: docker killed by signal {d}\n", .{@intFromEnum(sig)});
+            std.debug.print("labelle: docker killed by signal {d}\n", .{@backingInt(sig)});
             return 1;
         },
         .stopped => |sig| {
-            std.debug.print("labelle: docker stopped by signal {d}\n", .{@intFromEnum(sig)});
+            std.debug.print("labelle: docker stopped by signal {d}\n", .{@backingInt(sig)});
             return 1;
         },
         .unknown => |val| {

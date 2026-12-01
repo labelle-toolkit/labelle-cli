@@ -26,15 +26,15 @@ pub fn parse(gpa: std.mem.Allocator, bytes: []const u8, target: []const u8) !Sel
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
     const a = arena.allocator();
-    const source = try a.dupeZ(u8, bytes);
+    const source = try a.dupeSentinel(u8, bytes, 0);
     defer a.free(source);
-    var ast = try std.zig.Ast.parse(a, source, .zon);
+    var ast = try std.zig.Ast.parse(a, source, .{ .mode = .zon });
     defer ast.deinit(a);
     if (ast.errors.len != 0) return error.InvalidTextureCapabilities;
     var zoir = try std.zig.ZonGen.generate(a, ast, .{ .parse_str_lits = false });
     defer zoir.deinit(a);
     if (zoir.hasCompileErrors()) return error.InvalidTextureCapabilities;
-    const root = switch (std.zig.Zoir.Node.Index.root.get(zoir)) {
+    const root = switch (std.zig.Zoir.Node.Index.root.get(&zoir)) {
         .struct_literal => |fields| fields,
         .empty_literal => return .{},
         else => return error.InvalidTextureCapabilities,
@@ -42,25 +42,31 @@ pub fn parse(gpa: std.mem.Allocator, bytes: []const u8, target: []const u8) !Sel
     var result: Selection = .{};
     var seen = false;
     for (root.names, 0..) |name, i| {
-        if (!std.mem.eql(u8, name.get(zoir), "texture_caps")) continue;
+        if (!std.mem.eql(u8, name.get(&zoir), "texture_caps")) continue;
         if (seen) return error.InvalidTextureCapabilities;
         seen = true;
-        const targets = switch (root.vals.at(@intCast(i)).get(zoir)) {
+        const targets = switch (root.vals.at(@intCast(i)).get(&zoir)) {
             .struct_literal => |fields| fields,
             .empty_literal => return result,
             else => return error.InvalidTextureCapabilities,
         };
         for (targets.names, 0..) |key, j| {
-            const target_name = key.get(zoir);
+            const target_name = key.get(&zoir);
             for (targets.names[0..j]) |previous| {
-                if (std.mem.eql(u8, previous.get(zoir), target_name)) return error.InvalidTextureCapabilities;
+                if (std.mem.eql(u8, previous.get(&zoir), target_name)) return error.InvalidTextureCapabilities;
             }
-            const value = std.zon.parse.fromZoirNodeAlloc(Target, a, ast, zoir, targets.vals.at(@intCast(j)), null, .{}) catch |err| {
+            var diagnostics: std.zon.parse.Diagnostics = undefined;
+            const value = std.zon.parse.fromZoir(Target, .{
+                .arena = a,
+                .ast = &ast,
+                .zoir = &zoir,
+                .node = targets.vals.at(@intCast(j)),
+                .diagnostics = &diagnostics,
+            }) catch |err| {
                 if (err == error.OutOfMemory) return err;
                 return error.InvalidTextureCapabilities;
             };
-            defer std.zon.parse.free(a, value);
-            var caps: convert.BackendCaps = .{ .blocks = .initEmpty(), .default_block = value.astc.default_block };
+            var caps: convert.BackendCaps = .{ .blocks = .empty, .default_block = value.astc.default_block };
             for (value.astc.blocks) |block| {
                 if (caps.blocks.contains(block)) return error.InvalidTextureCapabilities;
                 caps.blocks.insert(block);

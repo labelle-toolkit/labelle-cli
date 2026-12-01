@@ -468,20 +468,20 @@ pub const ProjectConfig = struct {
 /// generate it). `error.InvalidDeclaredTarget` when `.platform` is not an
 /// enum literal. Pure: parses `source`, reads nothing else.
 pub fn declaredTarget(a: std.mem.Allocator, source: [:0]const u8) !?[]const u8 {
-    var ast = try std.zig.Ast.parse(a, source, .zon);
+    var ast = try std.zig.Ast.parse(a, source, .{ .mode = .zon });
     defer ast.deinit(a);
     if (ast.errors.len != 0) return null; // The owning project parser diagnoses it.
     var zoir = try std.zig.ZonGen.generate(a, ast, .{ .parse_str_lits = false });
     defer zoir.deinit(a);
     if (zoir.hasCompileErrors()) return null;
-    const fields = switch (std.zig.Zoir.Node.Index.root.get(zoir)) {
+    const fields = switch (std.zig.Zoir.Node.Index.root.get(&zoir)) {
         .struct_literal => |fields| fields,
         else => return null,
     };
     for (fields.names, 0..) |name, i| {
-        if (!std.mem.eql(u8, name.get(zoir), "platform")) continue;
-        return switch (fields.vals.at(@intCast(i)).get(zoir)) {
-            .enum_literal => |literal| try a.dupe(u8, literal.get(zoir)),
+        if (!std.mem.eql(u8, name.get(&zoir), "platform")) continue;
+        return switch (fields.vals.at(@intCast(i)).get(&zoir)) {
+            .enum_literal => |literal| try a.dupe(u8, literal.get(&zoir)),
             else => error.InvalidDeclaredTarget,
         };
     }
@@ -506,7 +506,7 @@ test "declaredTarget: `.platform` is read as a name, any name" {
     var arena = std.heap.ArenaAllocator.init(a);
     defer arena.deinit();
     const src: [:0]const u8 = ".{ .name = \"x\", .platform = .probe, .asset_compression = .{ .probe = .astc, .desktop = .png } }";
-    const cfg = try std.zon.parse.fromSliceAlloc(ProjectConfig, arena.allocator(), src, null, .{ .ignore_unknown_fields = true });
+    const cfg = try @import("util.zig").parseZon(ProjectConfig, arena.allocator(), src, .{ .ignore_unknown_fields = true });
     try std.testing.expectEqualStrings(default_target, cfg.declared_target);
 }
 
@@ -522,6 +522,6 @@ test "a target block the CLI does not model still parses (the assembler owns its
         \\.{ .name = "legacy", .probe_target = .{ .package_name = "com.x.y", .orientation = .landscape, .immersive_mode = true },
         \\   .other_target = .{ .app_name = "Legacy", .bundle_id = "com.x.y", .minimum = "15.0", .orientation = .sensor_landscape } }
     ;
-    const cfg = try std.zon.parse.fromSliceAlloc(ProjectConfig, arena.allocator(), src, null, .{ .ignore_unknown_fields = true });
+    const cfg = try @import("util.zig").parseZon(ProjectConfig, arena.allocator(), src, .{ .ignore_unknown_fields = true });
     try std.testing.expectEqualStrings("legacy", cfg.name);
 }

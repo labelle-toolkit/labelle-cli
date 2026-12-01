@@ -83,6 +83,13 @@ system integrations; providers must support this mode. Dependencies must be
 prepared beforehand in the Labelle Zig package cache. Build scripts are
 trusted executable package code, not sandboxed processes.
 
+The tool is built with a global compiler cache of its own
+(`<LABELLE_HOME>/zig-provider-tool-cache`), not the one game builds share:
+Zig 0.17.1 panics under `--system` when a lazy dependency is absent from the
+package directory while its tarball sits in the global cache, and the shared
+cache holds every game's tarballs. The tool itself still runs with the shared
+`ZIG_GLOBAL_CACHE_DIR`.
+
 Zig owns caching of source, imported modules, compiler, host and options. The
 runner always evaluates the named install step; it does not use a shallow
 timestamp check to skip dependency validation. Unchanged compiled objects are

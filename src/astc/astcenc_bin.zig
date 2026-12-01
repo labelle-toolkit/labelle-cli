@@ -65,7 +65,7 @@ pub fn candidateNames(os: std.Target.Os.Tag, arch: std.Target.Cpu.Arch) []const 
 
 /// `https://.../<version>/astcenc-<version>-<suffix>.zip`. Caller owns the slice.
 pub fn releaseUrl(allocator: std.mem.Allocator, version: []const u8, suffix: []const u8) ![]u8 {
-    return std.fmt.allocPrint(allocator, "{s}/{s}/astcenc-{s}-{s}.zip", .{ release_base_override orelse RELEASE_BASE, version, version, suffix });
+    return allocator.print("{s}/{s}/astcenc-{s}-{s}.zip", .{ release_base_override orelse RELEASE_BASE, version, version, suffix });
 }
 
 /// `<cache_root>/astcenc/<version>` — the archive extracts its own `bin/...`
@@ -77,7 +77,7 @@ pub fn versionDir(allocator: std.mem.Allocator, cache_root: []const u8, version:
 /// First candidate binary that exists under `<ver_dir>/bin/`, or null. Caller
 /// owns the returned slice.
 fn resolveExisting(allocator: std.mem.Allocator, ver_dir: []const u8) !?[]u8 {
-    for (candidateNames(builtin.os.tag, builtin.cpu.arch)) |name| {
+    for (candidateNames(builtin.target.os.tag, builtin.target.cpu.arch)) |name| {
         const p = try std.fs.path.join(allocator, &.{ ver_dir, "bin", name });
         if (util.fileExists(p)) return p;
         allocator.free(p);
@@ -104,7 +104,7 @@ pub fn ensure(allocator: std.mem.Allocator, cache_root: []const u8, version: []c
 
     if (try resolveExisting(allocator, ver_dir)) |p| return p;
 
-    const suffix = assetSuffix(builtin.os.tag, builtin.cpu.arch) catch {
+    const suffix = assetSuffix(builtin.target.os.tag, builtin.target.cpu.arch) catch {
         std.debug.print("labelle: no prebuilt astcenc for this platform; install astcenc {s} under {s}/bin/\n", .{ version, ver_dir });
         return error.AstcencUnavailable;
     };
@@ -144,7 +144,7 @@ pub fn ensure(allocator: std.mem.Allocator, cache_root: []const u8, version: []c
     // extract would fail only for those users. The absolute path always hits the
     // libarchive-backed system tar. If SystemRoot is unset it tries the stock
     // C:\Windows\System32\tar.exe, then bare `tar` (`unsetRootTar`).
-    const extracted = if (builtin.os.tag == .windows) blk: {
+    const extracted = if (builtin.target.os.tag == .windows) blk: {
         const tar_exe = windowsTarPath(allocator) catch |err| switch (err) {
             // The bare-`tar` fallback exists ONLY for an unset/invalid
             // SystemRoot+windir (the same cases `envVarOwnedOptional` collapses
@@ -172,7 +172,7 @@ pub fn ensure(allocator: std.mem.Allocator, cache_root: []const u8, version: []c
         defer allocator.free(staged_bin);
         // Executable BEFORE publishing: once the version dir exists another
         // labelle may run the binary straight away.
-        if (builtin.os.tag != .windows) {
+        if (builtin.target.os.tag != .windows) {
             if (cwd.openFile(io, staged_bin, .{})) |f| {
                 defer f.close(io);
                 f.setPermissions(io, .fromMode(0o755)) catch {};
@@ -224,7 +224,7 @@ fn windowsTarPath(allocator: std.mem.Allocator) ![]u8 {
         else => return err,
     };
     defer allocator.free(root);
-    return std.fmt.allocPrint(allocator, "{s}\\System32\\tar.exe", .{root});
+    return allocator.print("{s}\\System32\\tar.exe", .{root});
 }
 
 /// The tar to use when SystemRoot/windir are unset: the stock
@@ -291,22 +291,22 @@ const ConcurrentEnsure = struct {
         defer a.free(fwd);
         std.mem.replaceScalar(u8, fwd, '\\', '/');
         return if (fwd.len > 0 and fwd[0] == '/')
-            std.fmt.allocPrint(a, "file://{s}", .{fwd})
+            a.print("file://{s}", .{fwd})
         else
-            std.fmt.allocPrint(a, "file:///{s}", .{fwd});
+            a.print("file:///{s}", .{fwd});
     }
 
     /// Zip `<src>/bin` into `zip_path`: bsdtar on Windows/macOS, `zip` on
     /// Linux (GNU tar cannot write zips). Null if no tool is available.
     fn makeZip(a: std.mem.Allocator, src: []const u8, zip_path: []const u8) !bool {
-        if (builtin.os.tag == .windows) {
+        if (builtin.target.os.tag == .windows) {
             const tar_exe = windowsTarPath(a) catch try unsetRootTar(a);
             defer a.free(tar_exe);
             return runOk(a, &.{ tar_exe, "-a", "-cf", zip_path, "-C", src, "bin" });
         }
-        if (builtin.os.tag == .macos) return runOk(a, &.{ "tar", "-a", "-cf", zip_path, "-C", src, "bin" });
+        if (builtin.target.os.tag == .macos) return runOk(a, &.{ "tar", "-a", "-cf", zip_path, "-C", src, "bin" });
         // `zip` stores paths relative to its cwd; -j would flatten, so cd via sh.
-        const script = try std.fmt.allocPrint(a, "cd '{s}' && zip -q -r '{s}' bin", .{ src, zip_path });
+        const script = try a.print("cd '{s}' && zip -q -r '{s}' bin", .{ src, zip_path });
         defer a.free(script);
         return runOk(a, &.{ "sh", "-c", script });
     }
@@ -330,9 +330,9 @@ test "astcenc ensure: parallel installs into one labelle home all succeed with a
     const io = util_io();
     const cwd = std.Io.Dir.cwd();
     const version = ConcurrentEnsure.version;
-    const suffix = assetSuffix(builtin.os.tag, builtin.cpu.arch) catch return error.SkipZigTest;
+    const suffix = assetSuffix(builtin.target.os.tag, builtin.target.cpu.arch) catch return error.SkipZigTest;
     if (!runOk(a, &.{ "curl", "--version" })) return error.SkipZigTest;
-    if (builtin.os.tag == .linux and !runOk(a, &.{ "unzip", "-v" })) return error.SkipZigTest;
+    if (builtin.target.os.tag == .linux and !runOk(a, &.{ "unzip", "-v" })) return error.SkipZigTest;
 
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -349,7 +349,7 @@ test "astcenc ensure: parallel installs into one labelle home all succeed with a
     const payload = try a.alloc(u8, 2 << 20);
     defer a.free(payload);
     for (payload, 0..) |*b, i| b.* = @truncate(i *% 2654435761 >> 5);
-    for (candidateNames(builtin.os.tag, builtin.cpu.arch)) |name| {
+    for (candidateNames(builtin.target.os.tag, builtin.target.cpu.arch)) |name| {
         const p = try std.fs.path.join(a, &.{ src_bin, name });
         defer a.free(p);
         try cwd.writeFile(io, .{ .sub_path = p, .data = payload });
@@ -357,7 +357,7 @@ test "astcenc ensure: parallel installs into one labelle home all succeed with a
     const rel_ver = try std.fs.path.join(a, &.{ root, "rel", version });
     defer a.free(rel_ver);
     try cwd.createDirPath(io, rel_ver);
-    const zip_name = try std.fmt.allocPrint(a, "astcenc-{s}-{s}.zip", .{ version, suffix });
+    const zip_name = try a.print("astcenc-{s}-{s}.zip", .{ version, suffix });
     defer a.free(zip_name);
     const zip_path = try std.fs.path.join(a, &.{ rel_ver, zip_name });
     defer a.free(zip_path);
@@ -381,7 +381,7 @@ test "astcenc ensure: parallel installs into one labelle home all succeed with a
     // Every candidate is complete (no truncated binary from a racing extract).
     const ver_dir = try versionDir(a, home, version);
     defer a.free(ver_dir);
-    for (candidateNames(builtin.os.tag, builtin.cpu.arch)) |name| {
+    for (candidateNames(builtin.target.os.tag, builtin.target.cpu.arch)) |name| {
         const p = try std.fs.path.join(a, &.{ ver_dir, "bin", name });
         defer a.free(p);
         const got = try cwd.readFileAlloc(io, p, a, .limited(8 << 20));

@@ -85,10 +85,15 @@ with tempfile.TemporaryDirectory(prefix="labelle-provider-") as temp:
     assert Path(ctx["lock_file"]) == lock_file
     assert not Path(first["context_path"]).exists(), "context not cleaned after success"
     assert not list((home / "provider-runs").iterdir()), "run workspace not cleaned"
-    cache_before = {p: (p.stat().st_size, p.stat().st_mtime_ns) for p in (home / "zig-local-cache" / "o").rglob("*") if p.is_file()}
-    assert cache_before, "cache reuse assertion needs actual compiled artifacts"
+    # Zig 0.17 rewrites the generated `o/<hash>/dependencies.zig` (same bytes,
+    # new mtime) on every `zig build`; it is a build-runner input, not a
+    # compiled artifact, so it is compared by size only.
+    def compiled():
+        return {p: (p.stat().st_size, None if p.name == "dependencies.zig" else p.stat().st_mtime_ns) for p in (home / "zig-local-cache" / "o").rglob("*") if p.is_file()}
+    cache_before = compiled()
+    assert any(stamp for _, stamp in cache_before.values()), "cache reuse assertion needs actual compiled artifacts"
     run("probe", "inspect")
-    cache_after = {p: (p.stat().st_size, p.stat().st_mtime_ns) for p in (home / "zig-local-cache" / "o").rglob("*") if p.is_file()}
+    cache_after = compiled()
     assert cache_after == cache_before, "unchanged invocation did not reuse compiled artifacts"
     (provider / "revision.zig").write_text('pub const value = "edited";\n')
     run("probe", "inspect")

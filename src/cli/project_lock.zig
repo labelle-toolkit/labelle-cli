@@ -341,7 +341,7 @@ test "project lock: Ctrl+C or a cancellation ends the wait, and nothing is held 
 }
 
 test "project lock: a symbolic link at the lock path is refused and never written through (cli#481)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest; // links need a privilege there
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest; // links need a privilege there
     const a = std.testing.allocator;
     const io = config.globalIo();
     var t = try Tmp.init(a);

@@ -146,7 +146,7 @@ pub const iconset_max_px: u32 = iconset_entries[iconset_entries.len - 1].size;
 /// time (cli.zig) so a Linux/Windows user gets the refusal BEFORE the
 /// multi-minute generate+build, not after.
 pub fn hostSupported() bool {
-    return builtin.os.tag == .macos;
+    return builtin.target.os.tag == .macos;
 }
 
 /// One line, exit non-zero. Windows/Linux icon paths are tracked on the
@@ -361,7 +361,7 @@ fn incrementDecimal(allocator: std.mem.Allocator, digits: []const u8) ![]u8 {
 fn clampComponent(component: []const u8, comptime max_digits: usize, clamped: *bool) []const u8 {
     if (std.mem.trimStart(u8, component, "0").len <= max_digits) return component;
     clamped.* = true;
-    return "9" ** max_digits;
+    return &@as([max_digits]u8, @splat('9'));
 }
 
 /// Digit-length check of a validated component (`digits` is a non-empty
@@ -886,7 +886,7 @@ pub fn checkAssetsOverlap(
 
 /// Name of the real Mach-O beside the launcher: `<exe>-bin`. Caller owns.
 pub fn binName(allocator: std.mem.Allocator, exe_name: []const u8) ![]u8 {
-    return std.fmt.allocPrint(allocator, "{s}{s}", .{ exe_name, bin_suffix });
+    return allocator.print("{s}{s}", .{ exe_name, bin_suffix });
 }
 
 /// Render the `Contents/MacOS/<exe>` launcher script (cli#364).
@@ -1240,7 +1240,7 @@ pub fn layoutBundle(
     // bundle is never launched there, only laid out by tests.
     const launcher_dst = try std.fs.path.join(allocator, &.{ macos_dir, exe_name });
     defer allocator.free(launcher_dst);
-    const launcher_flags: std.Io.Dir.CreateFileOptions = if (builtin.os.tag == .windows) .{} else .{ .permissions = .fromMode(0o755) };
+    const launcher_flags: std.Io.Dir.CreateFileOptions = if (builtin.target.os.tag == .windows) .{} else .{ .permissions = .fromMode(0o755) };
     try cwd.writeFile(io, .{ .sub_path = launcher_dst, .data = launcher, .flags = launcher_flags });
 
     const plist_path = try std.fs.path.join(allocator, &.{ bundle_dir, "Contents", "Info.plist" });
@@ -1283,7 +1283,7 @@ pub fn makeScratchIconset(allocator: std.mem.Allocator) ![]u8 {
     var prng = std.Random.DefaultPrng.init(@intFromPtr(&tmp_root) ^ std.hash.Wyhash.hash(0, tmp_root));
     var attempt: u8 = 0;
     while (attempt < 8) : (attempt += 1) {
-        const name = try std.fmt.allocPrint(allocator, "{s}-{x}.iconset", .{ icon_file_key, prng.random().int(u64) });
+        const name = try allocator.print("{s}-{x}.iconset", .{ icon_file_key, prng.random().int(u64) });
         defer allocator.free(name);
         const path = try std.fs.path.join(allocator, &.{ tmp_root, name });
         errdefer allocator.free(path);
@@ -1687,7 +1687,7 @@ test "buildVersion never goes DOWN along a release history that crosses 1.0 (the
         const got = try buildVersion(a, v);
         defer a.free(got);
         // `""` → `1.0` has two components; pad so SemanticVersion can order it.
-        const padded = if (std.mem.count(u8, got, ".") == 1) try std.fmt.allocPrint(a, "{s}.0", .{got}) else try a.dupe(u8, got);
+        const padded = if (std.mem.count(u8, got, ".") == 1) try a.print("{s}.0", .{got}) else try a.dupe(u8, got);
         defer a.free(padded);
         const cur = try std.SemanticVersion.parse(padded);
         if (prev) |p| try testing.expect(p.order(cur) == .lt);
@@ -1944,7 +1944,7 @@ test "writeIconset emits all ten PNGs at their sizes, upscaling a small master" 
 
 test "resolveOutputDir: absolute passes through, relative anchors to the project, default is target zig-out/bundle/desktop" {
     const a = testing.allocator;
-    const abs_in = if (builtin.os.tag == .windows) "C:\\dist" else "/dist";
+    const abs_in = if (builtin.target.os.tag == .windows) "C:\\dist" else "/dist";
     const abs = try resolveOutputDir(a, "/proj", "/proj/.labelle/fixture_desktop", abs_in);
     defer a.free(abs);
     try testing.expectEqualStrings(abs_in, abs);
@@ -1997,7 +1997,7 @@ test "layoutBundle writes Contents/{MacOS/<exe>,Info.plist,PkgInfo,Resources/} a
     const launcher = try cwd.readFileAlloc(io, launcher_dst, a, .unlimited);
     defer a.free(launcher);
     try testing.expectEqualStrings("#!/bin/sh\nexec launcher\n", launcher);
-    if (builtin.os.tag != .windows) {
+    if (builtin.target.os.tag != .windows) {
         const st = try cwd.statFile(io, launcher_dst, .{});
         try testing.expect(st.permissions.toMode() & 0o111 == 0o111);
     }
@@ -2069,7 +2069,7 @@ fn assetsFixture(a: std.mem.Allocator, work: []const u8) !void {
     const deep = try std.fs.path.join(a, &.{ nested, "outro.mp4" });
     defer a.free(deep);
     try cwd.writeFile(io, .{ .sub_path = deep, .data = "outro-bytes" });
-    if (builtin.os.tag != .windows) {
+    if (builtin.target.os.tag != .windows) {
         const link = try std.fs.path.join(a, &.{ assets, "alias.mp4" });
         defer a.free(link);
         try cwd.symLink(io, "intro.mp4", link, .{});
@@ -2159,7 +2159,7 @@ test "stageAssets copies assets/ into Contents/Resources byte for byte, followin
     defer a.free(bundle);
 
     const report = (try stageAssets(a, work, bundle)) orelse return error.TestUnexpectedResult;
-    const posix = builtin.os.tag != .windows;
+    const posix = builtin.target.os.tag != .windows;
     // intro + nested outro (+ the alias, dereferenced, on POSIX); the
     // dangling link is skipped, never reproduced.
     try testing.expectEqual(@as(usize, if (posix) 3 else 2), report.files);
@@ -2231,7 +2231,7 @@ test "resolveProbedKind: only a missing target is a skippable dangling link; oth
 }
 
 test "stageAssets fails (does not skip) on a symlink whose target is unreadable (#366)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     // root ignores mode bits, so the probe would succeed and prove nothing.
     if (std.c.getuid() == 0) return error.SkipZigTest;
     const a = testing.allocator;
@@ -2351,7 +2351,7 @@ test "linkVerdict: into the output root → skip, back onto the active stack →
 }
 
 test "stageAssets cuts a sibling-directory link cycle (a/to-b -> ../b, b/to-a -> ../a) instead of ping-ponging to the depth cap (#366)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
@@ -2413,7 +2413,7 @@ test "stageAssets cuts a sibling-directory link cycle (a/to-b -> ../b, b/to-a ->
 }
 
 test "stageAssets skips <out> reached by ordinary descent through a link to an ANCESTOR of <out> (#366)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
@@ -2455,7 +2455,7 @@ test "stageAssets skips <out> reached by ordinary descent through a link to an A
 }
 
 test "createFromBuild skips a directory link that resolves into <out> and still replaces the stale bundle (#366)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
@@ -2493,7 +2493,7 @@ test "createFromBuild skips a directory link that resolves into <out> and still 
 }
 
 test "stageAssets follows a directory link to a sibling outside <out>, also when <out> is the project root (#366)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
@@ -2535,7 +2535,7 @@ test "stageAssets follows a directory link to a sibling outside <out>, also when
 }
 
 test "stageAssets skips a symlink cycle inside assets/ with the link named, instead of hitting the depth cap (#366)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();

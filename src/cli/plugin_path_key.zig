@@ -60,7 +60,7 @@ pub fn pluginCachePath(
     repo: []const u8,
     version: []const u8,
 ) (Error || std.mem.Allocator.Error)![]const u8 {
-    return pluginCachePathFor(allocator, builtin.os.tag, packages_dir, repo, version);
+    return pluginCachePathFor(allocator, builtin.target.os.tag, packages_dir, repo, version);
 }
 
 /// The fetcher's identity for a remote — a mirror of the assembler's
@@ -95,9 +95,9 @@ pub fn problem(allocator: std.mem.Allocator, os: std.Target.Os.Tag, repo: []cons
         return null;
 
     const what = if (bad < 0x20 or bad == 0x7f)
-        try std.fmt.allocPrint(allocator, "contains control byte 0x{x:0>2}", .{bad})
+        try allocator.print("contains control byte 0x{x:0>2}", .{bad})
     else
-        try std.fmt.allocPrint(allocator, "contains '{c}', which {s} does not allow in a file name", .{ bad, @tagName(os) });
+        try allocator.print("contains '{c}', which {s} does not allow in a file name", .{ bad, @tagName(os) });
     defer allocator.free(what);
 
     // For the repo, the fetcher's own identity names the same remote without
@@ -105,9 +105,9 @@ pub fn problem(allocator: std.mem.Allocator, os: std.Target.Os.Tag, repo: []cons
     // one copy-paste.
     const canonical = if (std.mem.eql(u8, which, "repo")) normalizeRemote(repo) else "";
     if (canonical.len > 0 and firstBadByte(canonical, os) == null and !std.mem.eql(u8, canonical, repo)) {
-        return try std.fmt.allocPrint(allocator, "package {s} '{s}' cannot be used as a cache path: it {s}. Spell it '{s}' — the same remote", .{ which, value, what, canonical });
+        return try allocator.print("package {s} '{s}' cannot be used as a cache path: it {s}. Spell it '{s}' — the same remote", .{ which, value, what, canonical });
     }
-    return try std.fmt.allocPrint(allocator, "package {s} '{s}' cannot be used as a cache path: it {s}", .{ which, value, what });
+    return try allocator.print("package {s} '{s}' cannot be used as a cache path: it {s}", .{ which, value, what });
 }
 
 /// Print `problem` for the host (stderr). A no-op when the pair is usable.
@@ -118,7 +118,7 @@ pub fn problem(allocator: std.mem.Allocator, os: std.Target.Os.Tag, repo: []cons
 pub fn report(repo: []const u8, version: []const u8) void {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
-    const msg = problem(arena.allocator(), builtin.os.tag, repo, version) catch {
+    const msg = problem(arena.allocator(), builtin.target.os.tag, repo, version) catch {
         std.debug.print("labelle: package repo '{s}' / version '{s}' cannot be used as a cache path on this OS\n", .{ repo, version });
         return;
     } orelse return;
@@ -201,7 +201,7 @@ test "plugin_path_key: problem names the field and byte, and suggests the canoni
 
     // A declaration longer than any small fixed buffer still gets its full
     // line; `report` builds it in an unbounded arena (PR #505 review).
-    const long_repo = "git+https://github.com/labelle-toolkit/" ++ "x" ** 1200;
+    const long_repo = "git+https://github.com/labelle-toolkit/" ++ &@as([1200]u8, @splat('x'));
     const long = (try problem(a, .windows, long_repo, "1.0.0")).?;
-    try testing.expect(std.mem.indexOf(u8, long, "Spell it 'github.com/labelle-toolkit/" ++ "x" ** 1200 ++ "'") != null);
+    try testing.expect(std.mem.indexOf(u8, long, "Spell it 'github.com/labelle-toolkit/" ++ &@as([1200]u8, @splat('x')) ++ "'") != null);
 }

@@ -194,12 +194,12 @@ test "provider github: accept is bound to the whole registry document, not only 
     const a = arena.allocator();
     var fx = try AcceptFixture.init(a);
     defer fx.deinit();
-    const fixture_record = try std.fmt.allocPrint(a, "{{\"package\":\"fixture\",\"repo\":\"{s}\",\"version\":\"{s}\",\"commit\":\"{s}\",\"sha256\":\"{s}\",\"namespace\":\"probe\",\"targets\":[]}}", .{ fx.pin.repo, fx.pin.version, fx.pin.commit, fx.pin.sha256 });
-    const other_record = "{\"package\":\"other\",\"repo\":\"example/other\",\"version\":\"1.0.0\",\"commit\":\"" ++ "3" ** 40 ++ "\",\"sha256\":\"" ++ "0" ** 64 ++ "\",\"namespace\":null,\"targets\":[\"TARGET\"]}";
+    const fixture_record = try a.print("{{\"package\":\"fixture\",\"repo\":\"{s}\",\"version\":\"{s}\",\"commit\":\"{s}\",\"sha256\":\"{s}\",\"namespace\":\"probe\",\"targets\":[]}}", .{ fx.pin.repo, fx.pin.version, fx.pin.commit, fx.pin.sha256 });
+    const other_record = "{\"package\":\"other\",\"repo\":\"example/other\",\"version\":\"1.0.0\",\"commit\":\"" ++ &@as([40]u8, @splat('3')) ++ "\",\"sha256\":\"" ++ &@as([64]u8, @splat('0')) ++ "\",\"namespace\":null,\"targets\":[\"TARGET\"]}";
     const Doc = struct {
         fn of(al: std.mem.Allocator, fixture: []const u8, other_target: []const u8, defaults: []const u8, sep: []const u8) ![]const u8 {
             const other = try std.mem.replaceOwned(u8, al, other_record, "TARGET", other_target);
-            return std.fmt.allocPrint(al, "{{\"schema_version\":2,{s}\"defaults\":[{s}],{s}\"providers\":[{s},{s}{s}]}}", .{ sep, defaults, sep, fixture, sep, other });
+            return al.print("{{\"schema_version\":2,{s}\"defaults\":[{s}],{s}\"providers\":[{s},{s}{s}]}}", .{ sep, defaults, sep, fixture, sep, other });
         }
     };
     // (1) Schema 2 swapped for an otherwise identical schema 1: same pins,

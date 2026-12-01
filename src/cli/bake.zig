@@ -11,9 +11,7 @@ const std = @import("std");
 const project_config = @import("project_config.zig");
 const config = @import("config.zig");
 
-const stbi = @cImport({
-    @cInclude("stb_image.h");
-});
+const stbi = @import("../stb.zig");
 
 /// Container:
 ///   0..7   magic "LRGBA\0\0\0"

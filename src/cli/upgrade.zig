@@ -425,7 +425,7 @@ fn skipTrivia(content: []const u8, start: usize) usize {
 fn insertBeforeClosingBrace(allocator: std.mem.Allocator, old_content: []u8, field_name: []const u8, value: []const u8) ![]u8 {
     errdefer allocator.free(old_content);
 
-    const line = try std.fmt.allocPrint(allocator, "    .{s} = \"{s}\",\n", .{ field_name, value });
+    const line = try allocator.print("    .{s} = \"{s}\",\n", .{ field_name, value });
     defer allocator.free(line);
 
     // Find the last `}` in the content.

@@ -24,7 +24,7 @@ const builtin = @import("builtin");
 const contract = @import("provider_contract.zig");
 const config = @import("config.zig");
 
-pub const native_windows = builtin.os.tag == .windows;
+pub const native_windows = builtin.target.os.tag == .windows;
 
 pub const Var = struct { name: []const u8, value: []const u8 };
 
@@ -66,7 +66,7 @@ pub const Diagnostic = struct {
 };
 
 fn fail(a: std.mem.Allocator, diag: *Diagnostic, comptime fmt: []const u8, args: anytype) error{ InvalidEnvFile, OutOfMemory } {
-    diag.message = try std.fmt.allocPrint(a, fmt, args);
+    diag.message = try a.print(fmt, args);
     return error.InvalidEnvFile;
 }
 
@@ -282,13 +282,13 @@ pub const Accumulator = struct {
         for (self.options.items) |option| {
             for (base) |arg| {
                 if (!setsBuildOption(arg, option.name)) continue;
-                diag.message = try std.fmt.allocPrint(a, "build option '-D{s}={s}' from hook '{s}' conflicts with the CLI's '{s}'", .{ option.name, option.value, option.hook, arg });
+                diag.message = try a.print("build option '-D{s}={s}' from hook '{s}' conflicts with the CLI's '{s}'", .{ option.name, option.value, option.hook, arg });
                 return error.BuildOptionConflict;
             }
         }
         const out = try a.alloc([]const u8, base.len + self.options.items.len);
         @memcpy(out[0..base.len], base);
-        for (self.options.items, out[base.len..]) |option, *arg| arg.* = try std.fmt.allocPrint(a, "-D{s}={s}", .{ option.name, option.value });
+        for (self.options.items, out[base.len..]) |option, *arg| arg.* = try a.print("-D{s}={s}", .{ option.name, option.value });
         return out;
     }
 
@@ -402,13 +402,13 @@ test "provider env: names, reserved names and PATH entries" {
     defer arena.deinit();
     const a = arena.allocator();
     for ([_][]const u8{ "", "1ABC", "HAS SPACE", "A=B", "A-B", "É" }) |name| {
-        const doc = try std.fmt.allocPrint(a, "{{\"set\":[{{\"name\":\"{s}\",\"value\":\"x\"}}]}}", .{name});
+        const doc = try a.print("{{\"set\":[{{\"name\":\"{s}\",\"value\":\"x\"}}]}}", .{name});
         try parseFails(a, doc, false, "invalid variable name");
     }
     // Reserved: the fixed CLI-owned table; PATH is pointed at path_prepend.
     try parseFails(a, "{\"set\":[{\"name\":\"PATH\",\"value\":\"/x\"}]}", false, "path_prepend");
     for ([_][]const u8{ "ZIG_GLOBAL_CACHE_DIR", "ZIG_LOCAL_CACHE_DIR", "LABELLE_HOME", "LABELLE_CONTEXT", "LABELLE_OFFLINE", "LABELLE_ZIG", "LABELLE_ASSEMBLER" }) |name| {
-        const doc = try std.fmt.allocPrint(a, "{{\"set\":[{{\"name\":\"{s}\",\"value\":\"x\"}}]}}", .{name});
+        const doc = try a.print("{{\"set\":[{{\"name\":\"{s}\",\"value\":\"x\"}}]}}", .{name});
         try parseFails(a, doc, false, "reserved");
     }
     // Not a prefix ban: a LABELLE_* name the CLI does not own stays settable.
@@ -424,7 +424,7 @@ test "provider env: names, reserved names and PATH entries" {
     _ = try parseOk(a, "{\"set\":[{\"name\":\"A\",\"value\":\"1\"},{\"name\":\"a\",\"value\":\"1\"}]}", false);
     // PATH entries: absolute for the host, no separator inside.
     for ([_][]const u8{ "relative/bin", "./bin", "" }) |dir| {
-        const doc = try std.fmt.allocPrint(a, "{{\"path_prepend\":[\"{s}\"]}}", .{dir});
+        const doc = try a.print("{{\"path_prepend\":[\"{s}\"]}}", .{dir});
         try parseFails(a, doc, false, "not an absolute path");
         try parseFails(a, doc, true, "not an absolute path");
     }
@@ -513,7 +513,7 @@ test "provider env: apply and compose make the merge on a real environment map" 
     var composed = try acc.compose(std.testing.allocator, &base);
     defer composed.deinit();
     try std.testing.expectEqualStrings("v", composed.get("PROBE_VAR").?);
-    const expected_path = try std.fmt.allocPrint(a, "{s}{c}/usr/bin", .{ abs, pathSeparator(native_windows) });
+    const expected_path = try a.print("{s}{c}/usr/bin", .{ abs, pathSeparator(native_windows) });
     try std.testing.expectEqualStrings(expected_path, composed.get("PATH").?);
     // The base is untouched: the next build composes from it again.
     try std.testing.expectEqualStrings("old", base.get("PROBE_VAR").?);
@@ -616,11 +616,11 @@ test "provider env: build_options are parsed and validated (wire 1.6.0)" {
     }
     try std.testing.expectEqual(@as(usize, 0), (try parseOk(a, "{\"build_options\":[]}", false)).build_options.?.len);
     for ([_][]const u8{ "", "1abc", "-dash", "has space", "a=b", "a.b" }) |name| {
-        const doc = try std.fmt.allocPrint(a, "{{\"build_options\":[{{\"name\":\"{s}\",\"value\":\"x\"}}]}}", .{name});
+        const doc = try a.print("{{\"build_options\":[{{\"name\":\"{s}\",\"value\":\"x\"}}]}}", .{name});
         try parseFails(a, doc, false, "invalid build option name");
     }
     for (cli_owned_build_options) |name| {
-        const doc = try std.fmt.allocPrint(a, "{{\"build_options\":[{{\"name\":\"{s}\",\"value\":\"x\"}}]}}", .{name});
+        const doc = try a.print("{{\"build_options\":[{{\"name\":\"{s}\",\"value\":\"x\"}}]}}", .{name});
         try parseFails(a, doc, false, "owned by the CLI");
     }
     try parseFails(a, "{\"build_options\":[{\"name\":\"a\",\"value\":\"x\\ny\"}]}", false, "line break");

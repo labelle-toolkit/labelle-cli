@@ -41,7 +41,7 @@ pub const Pin = struct {
 
     pub fn archiveUrl(self: Pin, a: std.mem.Allocator) ![]const u8 {
         try self.validate();
-        return std.fmt.allocPrint(a, "https://codeload.github.com/{s}/tar.gz/{s}", .{ self.repo, self.commit });
+        return a.print("https://codeload.github.com/{s}/tar.gz/{s}", .{ self.repo, self.commit });
     }
 };
 
@@ -235,7 +235,7 @@ test "provider github: immutable GitHub identity and strict document" {
 }
 
 test "provider github: a project repo matches its pin in the GitHub forms the assembler fetches" {
-    const pin: Pin = .{ .package = "fixture", .repo = "owner/repo", .version = "1.0.0", .commit = "1" ** 40, .sha256 = "a" ** 64 };
+    const pin: Pin = .{ .package = "fixture", .repo = "owner/repo", .version = "1.0.0", .commit = &@as([40]u8, @splat('1')), .sha256 = &@as([64]u8, @splat('a')) };
     const Case = struct { repo: []const u8, matches: bool };
     for ([_]Case{
         // The assembler's form and the bare registry form.
@@ -296,7 +296,7 @@ test "provider github: lock schema 2 records the registry source; schema 1 stays
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const pin = "{\"package\":\"fixture\",\"repo\":\"owner/fixture\",\"version\":\"1.0.0\",\"commit\":\"" ++ "1" ** 40 ++ "\",\"sha256\":\"" ++ "a" ** 64 ++ "\"}";
+    const pin = "{\"package\":\"fixture\",\"repo\":\"owner/fixture\",\"version\":\"1.0.0\",\"commit\":\"" ++ &@as([40]u8, @splat('1')) ++ "\",\"sha256\":\"" ++ &@as([64]u8, @splat('a')) ++ "\"}";
     const one = try parseLock(a, "{\"schema_version\":1,\"providers\":[" ++ pin ++ "]}");
     try std.testing.expect(one.registry == null);
     try std.testing.expectEqual(@as(usize, 1), one.document.providers.len);

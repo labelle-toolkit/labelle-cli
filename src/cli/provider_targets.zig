@@ -79,7 +79,7 @@ pub fn resolve(providers: []const dispatch.Provider, requested: []const u8) !Res
 /// The diagnostic for `UnverifiedTargetOwner`: names the package, and the
 /// way to pin it.
 pub fn unverifiedOwnerDiagnostic(a: std.mem.Allocator, target: []const u8, package: []const u8) ![]const u8 {
-    return std.fmt.allocPrint(a, "labelle: target '{s}' is declared by remote package '{s}', which is unpinned; a target's provider must be pinned. Run labelle providers resolve, review the pins, then repeat with --accept.\n", .{ target, package });
+    return a.print("labelle: target '{s}' is declared by remote package '{s}', which is unpinned; a target's provider must be pinned. Run labelle providers resolve, review the pins, then repeat with --accept.\n", .{ target, package });
 }
 
 /// Print the unverified-owner diagnostic for `target` (which `resolve` just
@@ -351,7 +351,7 @@ test "provider targets: the no-provider diagnostic names a candidate on a hit an
     try std.testing.expect(std.mem.startsWith(u8, custom, head));
     try std.testing.expect(has(custom, "The registry this project last accepted from lists package 'fixture' as the provider"));
     try std.testing.expect(has(custom, "2.0.0, is a candidate: `labelle providers resolve --accept`"));
-    try std.testing.expect(has(custom, try std.fmt.allocPrint(a, "(quote or escape it for your shell, since it may contain spaces or special characters):\n    {s}\n", .{source})));
+    try std.testing.expect(has(custom, try a.print("(quote or escape it for your shell, since it may contain spaces or special characters):\n    {s}\n", .{source})));
     try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, custom, source));
     try std.testing.expect(has(custom, "run `labelle providers resolve` with the source above as its argument"));
     try std.testing.expect(!has(custom, "labelle providers resolve --accept   #") and !has(custom, "labelle providers resolve            #"));

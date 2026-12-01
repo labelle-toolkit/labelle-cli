@@ -462,7 +462,7 @@ fn spawnAndWait(
             // inherited (not captured), so the child's own diagnostic line
             // is not available here without log scraping.
             var detail_buf: [progress.max_detail_len]u8 = undefined;
-            const detail = std.fmt.bufPrint(
+            const detail = std.mem.print(
                 &detail_buf,
                 "assembler {s} failed",
                 .{subcommand},

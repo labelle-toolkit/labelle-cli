@@ -359,7 +359,7 @@ pub fn requirePinnedAt(a: std.mem.Allocator, lock_path: []const u8, provider: Pr
         return error.MissingProjectLock;
     };
     const Lock = struct { plugins: []const project.PluginDep = &.{} };
-    const lock = try std.zon.parse.fromSliceAlloc(Lock, a, try a.dupeZ(u8, lock_bytes), null, .{ .ignore_unknown_fields = true });
+    const lock = try @import("util.zig").parseZon(Lock, a, try a.dupeSentinel(u8, lock_bytes, 0), .{ .ignore_unknown_fields = true });
     try validatePin(provider.dep, lock.plugins);
     if (!provider.verified) {
         std.debug.print("labelle: remote provider '{s}' is unpinned. Run labelle providers resolve, review the pins, then repeat with --accept.\n", .{provider.dep.name});
@@ -375,7 +375,7 @@ fn isHelp(arg: []const u8) bool {
 /// A canonical child must be strictly beneath its canonical parent.
 pub fn contained(parent: []const u8, child: []const u8) bool {
     if (parent.len == 0) return false;
-    const prefix = if (builtin.os.tag == .windows)
+    const prefix = if (builtin.target.os.tag == .windows)
         child.len > parent.len and std.ascii.eqlIgnoreCase(parent, child[0..parent.len])
     else
         std.mem.startsWith(u8, child, parent) and child.len > parent.len;
@@ -384,8 +384,8 @@ pub fn contained(parent: []const u8, child: []const u8) bool {
 }
 
 fn executable(a: std.mem.Allocator, prefix: []const u8, relative: []const u8) ![]const u8 {
-    const suffix = if (builtin.os.tag == .windows) ".exe" else "";
-    const path = try std.fs.path.join(a, &.{ prefix, try std.fmt.allocPrint(a, "{s}{s}", .{ relative, suffix }) });
+    const suffix = if (builtin.target.os.tag == .windows) ".exe" else "";
+    const path = try std.fs.path.join(a, &.{ prefix, try a.print("{s}{s}", .{ relative, suffix }) });
     const resolved = try real(a, path);
     if (!contained(try real(a, prefix), resolved)) return error.EscapingProviderExecutable;
     const stat = try std.Io.Dir.cwd().statFile(config.globalIo(), resolved, .{});
@@ -682,6 +682,27 @@ pub fn ensureCacheDir(a: std.mem.Allocator, host: Host, provider: Provider) ![]c
     return canonicalDir(a, try provider_cache.dirPath(a, host.cache_root, provider.dep, provider.dir));
 }
 
+/// The global compiler cache a provider tool is BUILT with: a sibling of the
+/// shared one under LABELLE_HOME, never holding package tarballs.
+fn toolBuildGlobalCache(a: std.mem.Allocator, host: Host) ![]const u8 {
+    return std.fs.path.join(a, &.{ host.cache_root, zig_cache.PROVIDER_TOOL_GLOBAL_CACHE_SUBDIR });
+}
+
+test "a provider tool is built with a global cache that is not the shared package cache" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const home = try std.fs.path.join(a, &.{ "home", "labelle" });
+    const shared = try std.fs.path.join(a, &.{ home, zig_cache.GLOBAL_CACHE_SUBDIR });
+    const host: Host = .{ .zig = "zig", .cache_root = home, .global_cache = shared, .packages = try std.fs.path.join(a, &.{ shared, "p" }) };
+    const private = try toolBuildGlobalCache(a, host);
+    try std.testing.expect(!std.mem.eql(u8, private, host.global_cache));
+    // Under LABELLE_HOME, and neither inside the shared cache nor around it.
+    try std.testing.expect(std.mem.startsWith(u8, private, home));
+    try std.testing.expect(!std.mem.startsWith(u8, private, shared));
+    try std.testing.expect(!std.mem.startsWith(u8, host.packages, private));
+}
+
 /// Build the tool in a fresh isolated prefix, verify the declared executable,
 /// write the context file and run it. Returns the tool's exit status; the
 /// workspace is removed whatever happens.
@@ -710,7 +731,11 @@ pub fn runTool(a: std.mem.Allocator, host: Host, root: []const u8, provider: Pro
     var env = try runner.buildZigEnv(a, &.{});
     defer env.deinit();
     // Keep relative LABELLE_HOME stable when child cwd changes to the package.
-    try env.put("ZIG_GLOBAL_CACHE_DIR", host.global_cache);
+    // The tool's BUILD gets a global cache of its own, whose `p/` holds no
+    // package tarball (`zig_cache.PROVIDER_TOOL_GLOBAL_CACHE_SUBDIR`: Zig
+    // 0.17.1 panics under `--system` on a lazy dependency whose tarball is
+    // in the global cache). The tool itself runs with the shared one.
+    try env.put("ZIG_GLOBAL_CACHE_DIR", try toolBuildGlobalCache(a, host));
     try env.put("ZIG_LOCAL_CACHE_DIR", try std.fs.path.join(a, &.{ host.cache_root, zig_cache.LOCAL_CACHE_SUBDIR }));
     try env.put("LABELLE_HOME", host.cache_root);
     // Zig owns the complete source/dependency/compiler/options cache identity.
@@ -723,6 +748,7 @@ pub fn runTool(a: std.mem.Allocator, host: Host, root: []const u8, provider: Pro
     else
         try runner.runZigInheritWithEnv(a, provider.dir, build_argv, null, &env);
     if (build_code != 0) return build_code;
+    try env.put("ZIG_GLOBAL_CACHE_DIR", host.global_cache);
     if (!contained(run_dir, try real(a, prefix))) return error.EscapingProviderInstall;
     const exe = try executable(a, prefix, tool.executable);
     const wire = try manifest.negotiate(provider.meta.command_contract orelse return error.MissingCommandContract);
@@ -773,8 +799,8 @@ fn runStdoutToStderr(cwd: []const u8, argv: []const []const u8, env: *const std.
 fn exitStatus(term: std.process.Child.Term) u8 {
     return switch (term) {
         .exited => |code| code,
-        .signal => |sig| 128 +% @as(u8, @truncate(@intFromEnum(sig))),
-        .stopped => |sig| 128 +% @as(u8, @truncate(@intFromEnum(sig))),
+        .signal => |sig| 128 +% @as(u8, @truncate(@backingInt(sig))),
+        .stopped => |sig| 128 +% @as(u8, @truncate(@backingInt(sig))),
         .unknown => 1,
     };
 }
@@ -841,8 +867,7 @@ test "provider dispatch: only a built-in command's name is reserved" {
     for (reserved) |name| {
         if (std.mem.eql(u8, name, "providers")) continue;
         var found = false;
-        inline for (@typeInfo(Command).@"enum".fields) |field| {
-            const tag = field.name;
+        inline for (@typeInfo(Command).@"enum".field_names) |tag| {
             const bare = if (comptime std.mem.endsWith(u8, tag, "_cmd")) tag[0 .. tag.len - "_cmd".len] else tag;
             found = found or std.mem.eql(u8, name, bare);
         }

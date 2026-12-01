@@ -81,7 +81,7 @@ pub const ScreenshotProbe = struct {
     /// Candidate `i`: 0 is the resolved path itself, then one per suffix.
     fn candidatePath(self: ScreenshotProbe, allocator: std.mem.Allocator, i: usize) ?[]u8 {
         if (i == 0) return allocator.dupe(u8, self.resolved) catch null;
-        return std.fmt.allocPrint(allocator, "{s}{s}", .{ self.resolved, screenshot_suffixes[i - 1] }) catch null;
+        return allocator.print("{s}{s}", .{ self.resolved, screenshot_suffixes[i - 1] }) catch null;
     }
 
     /// Report where the screenshot ACTUALLY landed, after the game has exited.
@@ -163,7 +163,7 @@ pub const ScreenshotProbeSpec = struct {
     /// directory under a cwd-relative `.zig-cache/tmp/`, so a cwd-relative
     /// `run_cwd` addresses exactly the files the tmp dir holds.
     fn runCwd(allocator: std.mem.Allocator, tmp: std.testing.TmpDir) ![]u8 {
-        return std.fmt.allocPrint(allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+        return allocator.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
     }
 
     test "a .png request the backend answered with .png.tga lands as a PNG" {

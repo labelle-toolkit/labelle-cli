@@ -353,7 +353,7 @@ const Scan = struct {
                 self.dirty[i] = true;
                 return; // a platform in the name keeps the entry on its own
             }
-            const msg = try std.fmt.allocPrint(self.gpa, "src/{s}: '{s}' in path {s}", .{ path, word, finding_note });
+            const msg = try self.gpa.print("src/{s}: '{s}' in path {s}", .{ path, word, finding_note });
             try self.offenders.append(self.gpa, msg);
         }
         var line_no: usize = 0;
@@ -366,7 +366,7 @@ const Scan = struct {
                     self.dirty[i] = true;
                     return; // one hit keeps the entry; no need to read on
                 }
-                const msg = try std.fmt.allocPrint(self.gpa, "src/{s}:{d}: '{s}' {s}", .{ path, line_no, word, finding_note });
+                const msg = try self.gpa.print("src/{s}:{d}: '{s}' {s}", .{ path, line_no, word, finding_note });
                 try self.offenders.append(self.gpa, msg);
             }
         }
@@ -374,9 +374,9 @@ const Scan = struct {
 
     /// A symlink the guard cannot scan: always a finding, allowlist or not.
     fn linkFinding(self: *Scan, path: []const u8, comptime fmt: []const u8, args: anytype) !void {
-        const what = try std.fmt.allocPrint(self.gpa, fmt, args);
+        const what = try self.gpa.print(fmt, args);
         defer self.gpa.free(what);
-        const msg = try std.fmt.allocPrint(self.gpa, "src/{s}: {s} {s}", .{ path, what, finding_note });
+        const msg = try self.gpa.print("src/{s}: {s} {s}", .{ path, what, finding_note });
         try self.offenders.append(self.gpa, msg);
     }
 

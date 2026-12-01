@@ -45,7 +45,7 @@ const Fixture = struct {
         var env = try std.testing.environ.createMap(self.a);
         defer env.deinit();
         if (spec) |s| try env.put("E390_EXIT", s);
-        const timeout_arg = try std.fmt.allocPrint(self.a, "--timeout={s}", .{timeout});
+        const timeout_arg = try self.a.print("--timeout={s}", .{timeout});
         var argv: std.ArrayList([]const u8) = .empty;
         try argv.appendSlice(self.a, &.{ self.cli_bin, "run", self.project_dir, timeout_arg });
         if (stdout_path != null) try argv.append(self.a, "--progress=json");
@@ -78,7 +78,7 @@ test "run exit e2e: the CLI's exit status is the game's — crash, abort, clean,
     const deps_dir = (try envOpt(a, "LABELLE_E2E_DEPS")) orelse return error.SkipZigTest;
     const assembler_bin = (try envOpt(a, "LABELLE_ASSEMBLER")) orelse return error.SkipZigTest;
     if (assembler_bin.len == 0 or deps_dir.len == 0) return error.SkipZigTest;
-    const exe_suffix = if (builtin.os.tag == .windows) ".exe" else "";
+    const exe_suffix = if (builtin.target.os.tag == .windows) ".exe" else "";
     const cli_bin_raw = (try envOpt(a, "LABELLE_E2E_CLI_BIN")) orelse
         try std.fs.path.join(a, &.{ "zig-out", "bin", "labelle" ++ exe_suffix });
     const cli_src = (try envOpt(a, "LABELLE_E2E_CLI_SRC")) orelse
@@ -105,7 +105,7 @@ test "run exit e2e: the CLI's exit status is the game's — crash, abort, clean,
     const base_len = try tmp.dir.realPath(io, &base_buf);
     const project_dir = try std.fs.path.join(a, &.{ base_buf[0..base_len], "exit_e2e" });
 
-    const project_labelle = try std.fmt.allocPrint(a,
+    const project_labelle = try a.print(
         \\.{{
         \\    .name = "exit_e2e", .title = "exit_e2e", .width = 320, .height = 200, .target_fps = 60,
         \\    .backend = .null, .y_axis = .up, .ecs = .zig_ecs, .plugins = .{{}},
@@ -184,7 +184,7 @@ test "run exit e2e: the CLI's exit status is the game's — crash, abort, clean,
     // ── 3. abnormal termination ────────────────────────────────────────
     const abort_code = code(try fx.run("abort", "120s", null)) orelse return error.TestUnexpectedResult;
     try std.testing.expect(abort_code != 0);
-    if (builtin.os.tag != .windows) try std.testing.expectEqual(@as(u8, 128 + 6), abort_code);
+    if (builtin.target.os.tag != .windows) try std.testing.expectEqual(@as(u8, 128 + 6), abort_code);
 
     // ── 4. a normal run: the headless main plays its frames and returns ─
     try std.testing.expectEqual(@as(?u8, 0), code(try fx.run(null, "120s", null)));

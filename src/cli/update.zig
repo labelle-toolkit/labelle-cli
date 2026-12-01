@@ -191,7 +191,7 @@ fn windowsUpdateScript(
     const bin_path = try escapeBatchPercent(allocator, bin_path_raw);
     defer allocator.free(bin_path);
 
-    return std.fmt.allocPrint(allocator,
+    return allocator.print(
         \\@echo off
         \\setlocal
         \\if not defined SystemRoot set "SystemRoot=C:\Windows"
@@ -266,7 +266,7 @@ pub fn cmdUpdate(allocator: std.mem.Allocator, cmd_args: []const []const u8) !vo
     std.debug.print("  new version available: {s}\n\n", .{target_version});
 
     const builtin = @import("builtin");
-    const os_name: []const u8 = switch (builtin.os.tag) {
+    const os_name: []const u8 = switch (builtin.target.os.tag) {
         .macos => "darwin",
         .linux => "linux",
         .windows => "windows",
@@ -276,7 +276,7 @@ pub fn cmdUpdate(allocator: std.mem.Allocator, cmd_args: []const []const u8) !vo
             return;
         },
     };
-    const arch_name: []const u8 = switch (builtin.cpu.arch) {
+    const arch_name: []const u8 = switch (builtin.target.cpu.arch) {
         .aarch64 => "arm64",
         .x86_64 => "x86_64",
         else => {
@@ -286,7 +286,7 @@ pub fn cmdUpdate(allocator: std.mem.Allocator, cmd_args: []const []const u8) !vo
         },
     };
 
-    const download_url = try std.fmt.allocPrint(allocator, "{s}/v{s}/labelle-{s}-{s}", .{
+    const download_url = try allocator.print("{s}/v{s}/labelle-{s}-{s}", .{
         r2_base_url, target_version, os_name, arch_name,
     });
     defer allocator.free(download_url);
@@ -300,7 +300,7 @@ pub fn cmdUpdate(allocator: std.mem.Allocator, cmd_args: []const []const u8) !vo
     const bin_dir = try std.fs.path.join(allocator, &.{ cache_root, "bin" });
     defer allocator.free(bin_dir);
 
-    const bin_name: []const u8 = if (builtin.os.tag == .windows) "labelle.exe" else "labelle";
+    const bin_name: []const u8 = if (builtin.target.os.tag == .windows) "labelle.exe" else "labelle";
     const bin_path = try std.fs.path.join(allocator, &.{ bin_dir, bin_name });
     defer allocator.free(bin_path);
 
@@ -341,11 +341,11 @@ pub fn cmdUpdate(allocator: std.mem.Allocator, cmd_args: []const []const u8) !vo
         },
     }
 
-    if (builtin.os.tag != .windows) {
+    if (builtin.target.os.tag != .windows) {
         _ = util.runCmd(allocator, &.{ "chmod", "+x", tmp_path }) catch {};
     }
 
-    if (builtin.os.tag == .windows) {
+    if (builtin.target.os.tag == .windows) {
         const bat_path = try std.fs.path.join(allocator, &.{ bin_dir, "labelle-update.bat" });
         defer allocator.free(bat_path);
 
@@ -420,7 +420,7 @@ pub fn cmdUpdate(allocator: std.mem.Allocator, cmd_args: []const []const u8) !vo
 fn setupPath(allocator: std.mem.Allocator, bin_dir: []const u8) void {
     const builtin = @import("builtin");
 
-    if (builtin.os.tag == .windows) {
+    if (builtin.target.os.tag == .windows) {
         setupPathWindows(allocator, bin_dir);
         return;
     }
@@ -442,7 +442,7 @@ fn setupPath(allocator: std.mem.Allocator, bin_dir: []const u8) void {
     };
     defer allocator.free(home_dir);
 
-    const path_line = std.fmt.allocPrint(allocator, "export PATH=\"{s}:$PATH\"", .{bin_dir}) catch return;
+    const path_line = allocator.print("export PATH=\"{s}:$PATH\"", .{bin_dir}) catch return;
     defer allocator.free(path_line);
 
     if (std.mem.endsWith(u8, shell_env, "zsh")) {
@@ -458,7 +458,7 @@ fn setupPath(allocator: std.mem.Allocator, bin_dir: []const u8) void {
         const bash_profile = std.fs.path.join(allocator, &.{ home_dir, ".bash_profile" }) catch return;
         defer allocator.free(bash_profile);
 
-        const target_rc = if (builtin.os.tag == .macos and !util.fileExists(bashrc))
+        const target_rc = if (builtin.target.os.tag == .macos and !util.fileExists(bashrc))
             bash_profile
         else
             bashrc;
@@ -469,7 +469,7 @@ fn setupPath(allocator: std.mem.Allocator, bin_dir: []const u8) void {
             std.debug.print("  run `source ~/{s}` or restart your terminal\n\n", .{rc_name});
         }
     } else if (std.mem.endsWith(u8, shell_env, "fish")) {
-        const fish_cmd = std.fmt.allocPrint(allocator, "fish_add_path {s}", .{bin_dir}) catch return;
+        const fish_cmd = allocator.print("fish_add_path {s}", .{bin_dir}) catch return;
         defer allocator.free(fish_cmd);
         if (util.runCmd(allocator, &.{ "fish", "-c", fish_cmd })) |result| {
             defer allocator.free(result.stdout);
@@ -511,7 +511,7 @@ fn setupPathWindows(allocator: std.mem.Allocator, bin_dir: []const u8) void {
 
     const escaped_dir = util.escapePowerShellString(allocator, bin_dir) catch return;
     defer allocator.free(escaped_dir);
-    const set_cmd = std.fmt.allocPrint(allocator, "[Environment]::SetEnvironmentVariable('Path', '{s};' + [Environment]::GetEnvironmentVariable('Path', 'User'), 'User')", .{escaped_dir}) catch return;
+    const set_cmd = allocator.print("[Environment]::SetEnvironmentVariable('Path', '{s};' + [Environment]::GetEnvironmentVariable('Path', 'User'), 'User')", .{escaped_dir}) catch return;
     defer allocator.free(set_cmd);
 
     if (util.runCmd(allocator, &.{ "powershell", "-NoProfile", "-Command", set_cmd })) |set_result| {
@@ -535,7 +535,7 @@ fn setupPathWindows(allocator: std.mem.Allocator, bin_dir: []const u8) void {
 
 fn checkOldBinary(new_path: []const u8) void {
     const builtin = @import("builtin");
-    if (builtin.os.tag == .windows) return;
+    if (builtin.target.os.tag == .windows) return;
 
     const system_paths = [_][]const u8{ "/usr/local/bin/labelle", "/usr/bin/labelle" };
     for (system_paths) |sys_path| {

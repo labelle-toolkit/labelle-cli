@@ -5,7 +5,7 @@ const c = nk.c;
 var slider_val: f32 = 0.5;
 var checkbox_val: bool = false;
 var counter: i32 = 0;
-var text_buf: [128]u8 = [_]u8{0} ** 128;
+var text_buf: [128]u8 = @splat(0);
 var text_len: c_int = 0;
 
 var spawned: bool = false;
@@ -54,7 +54,7 @@ pub fn drawGui(g: anytype) void {
         }
         c.nk_layout_row_dynamic(ctx, 25, 1);
         var buf: [64]u8 = undefined;
-        const label = std.fmt.bufPrintZ(&buf, "Counter: {d}", .{counter}) catch "?";
+        const label = std.mem.printSentinel(&buf, "Counter: {d}", .{counter}, 0) catch "?";
         c.nk_label(ctx, label.ptr, c.NK_TEXT_LEFT);
 
         c.nk_layout_row_dynamic(ctx, 5, 1);
@@ -66,7 +66,7 @@ pub fn drawGui(g: anytype) void {
         c.nk_layout_row_dynamic(ctx, 25, 1);
         _ = c.nk_slider_float(ctx, 0.0, &slider_val, 1.0, 0.01);
         var sbuf: [32]u8 = undefined;
-        const slabel = std.fmt.bufPrintZ(&sbuf, "Value: {d:.2}", .{slider_val}) catch "?";
+        const slabel = std.mem.printSentinel(&sbuf, "Value: {d:.2}", .{slider_val}, 0) catch "?";
         c.nk_label(ctx, slabel.ptr, c.NK_TEXT_LEFT);
 
         c.nk_layout_row_dynamic(ctx, 5, 1);

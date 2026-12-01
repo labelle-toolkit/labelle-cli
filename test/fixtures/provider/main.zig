@@ -6,10 +6,21 @@ pub fn main(init: std.process.Init) !u8 {
     {
         var probe_args = try std.process.Args.Iterator.initAllocator(init.minimal.args, a);
         _ = probe_args.skip();
-        if (probe_args.next()) |first| if (std.mem.eql(u8, first, "linger")) {
-            init.io.sleep(std.Io.Duration.fromSeconds(120), .awake) catch {};
-            return 0;
-        };
+        if (probe_args.next()) |first| {
+            if (std.mem.eql(u8, first, "linger")) {
+                init.io.sleep(std.Io.Duration.fromSeconds(120), .awake) catch {};
+                return 0;
+            }
+            // `provider-probe build-noise <text>`: run by this package's own
+            // build (`PROVIDER_PROBE_BUILD_STDOUT`) to print on its stdout.
+            if (std.mem.eql(u8, first, "build-noise")) {
+                var buf: [256]u8 = undefined;
+                var out = std.Io.File.stdout().writerStreaming(init.io, &buf);
+                try out.interface.print("{s}\n", .{probe_args.next() orelse ""});
+                try out.interface.flush();
+                return 0;
+            }
+        }
     }
     const context = try init.minimal.environ.getAlloc(a, "LABELLE_CONTEXT");
     const bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, context, a, .limited(1024 * 1024));
@@ -114,7 +125,7 @@ pub fn main(init: std.process.Init) !u8 {
         const id = parts.next() orelse return error.BadProbeNestedSpec;
         const result = parts.next() orelse return error.BadProbeNestedSpec;
         const labelle = parts.next() orelse return error.BadProbeNestedSpec;
-        const armed = if (std.Io.Dir.cwd().access(init.io, try std.fmt.allocPrint(a, "{s}.arm", .{result}), .{})) |_| true else |_| false;
+        const armed = if (std.Io.Dir.cwd().access(init.io, try a.print("{s}.arm", .{result}), .{})) |_| true else |_| false;
         const done = if (std.Io.Dir.cwd().access(init.io, result, .{})) |_| true else |_| false;
         if (armed and !done and invocation == .object and std.mem.eql(u8, invocation.object.get("id").?.string, id)) {
             try nested(init, a, result, labelle, ctx.value.object.get("project_dir").?.string, ctx.value.object.get("target").?.string);
@@ -127,7 +138,7 @@ pub fn main(init: std.process.Init) !u8 {
     // survives it.
     if (init.minimal.environ.getAlloc(a, "PROVIDER_PROBE_SLOW")) |spec| {
         const bar = std.mem.indexOfScalar(u8, spec, '|') orelse return error.BadProbeSlowSpec;
-        const armed = if (std.Io.Dir.cwd().access(init.io, try std.fmt.allocPrint(a, "{s}.arm", .{spec[bar + 1 ..]}), .{})) |_| true else |_| false;
+        const armed = if (std.Io.Dir.cwd().access(init.io, try a.print("{s}.arm", .{spec[bar + 1 ..]}), .{})) |_| true else |_| false;
         if (armed and invocation == .object and std.mem.eql(u8, invocation.object.get("id").?.string, spec[0..bar])) {
             try linger(init, a, spec[bar + 1 ..]);
             init.io.sleep(std.Io.Duration.fromSeconds(120), .awake) catch {};
@@ -186,7 +197,7 @@ pub fn main(init: std.process.Init) !u8 {
         if (invocation == .object and std.mem.eql(u8, invocation.object.get("id").?.string, patch_id)) {
             try std.Io.Dir.cwd().writeFile(init.io, .{
                 .sub_path = try std.fs.path.join(a, &.{ output, "bin", "data.txt" }),
-                .data = try std.fmt.allocPrint(a, "patched:{s}", .{patch_id}),
+                .data = try a.print("patched:{s}", .{patch_id}),
             });
         }
     } else |_| {}
@@ -247,7 +258,7 @@ pub fn main(init: std.process.Init) !u8 {
     // `--json` report. Printed before the failure knobs below, so a failing
     // doctor can still report.
     if (init.minimal.environ.getAlloc(a, "PROVIDER_PROBE_STDOUT")) |dir| {
-        const file = try std.fs.path.join(a, &.{ dir, try std.fmt.allocPrint(a, "{s}.out", .{std.fs.path.basename(output)}) });
+        const file = try std.fs.path.join(a, &.{ dir, try a.print("{s}.out", .{std.fs.path.basename(output)}) });
         if (std.Io.Dir.cwd().readFileAlloc(init.io, file, a, .limited(4 * 1024 * 1024))) |report| {
             var out_buf: [4096]u8 = undefined;
             var out = std.Io.File.stdout().writerStreaming(init.io, &out_buf);
@@ -275,7 +286,7 @@ pub fn main(init: std.process.Init) !u8 {
 
 fn findOnPath(init: std.process.Init, a: std.mem.Allocator, name: []const u8) !?[]const u8 {
     const is_windows = @import("builtin").os.tag == .windows;
-    const file = if (is_windows) try std.fmt.allocPrint(a, "{s}.exe", .{name}) else name;
+    const file = if (is_windows) try a.print("{s}.exe", .{name}) else name;
     const path_value = init.minimal.environ.getAlloc(a, "PATH") catch return null;
     var dirs = std.mem.splitScalar(u8, path_value, std.fs.path.delimiter);
     while (dirs.next()) |dir| {
@@ -295,8 +306,8 @@ fn linger(init: std.process.Init, a: std.mem.Allocator, marker: []const u8) !voi
     const is_windows = @import("builtin").os.tag == .windows;
     const own: u64 = if (is_windows) GetCurrentProcessId() else if (@import("builtin").os.tag == .linux) @intCast(std.os.linux.getpid()) else @intCast(std.c.getpid());
     const theirs: u64 = if (is_windows) GetProcessId(child.id.?) else @intCast(child.id.?);
-    const tmp = try std.fmt.allocPrint(a, "{s}.tmp", .{marker});
-    try std.Io.Dir.cwd().writeFile(init.io, .{ .sub_path = tmp, .data = try std.fmt.allocPrint(a, "{d} {d}\n", .{ own, theirs }) });
+    const tmp = try a.print("{s}.tmp", .{marker});
+    try std.Io.Dir.cwd().writeFile(init.io, .{ .sub_path = tmp, .data = try a.print("{d} {d}\n", .{ own, theirs }) });
     try std.Io.Dir.cwd().rename(tmp, std.Io.Dir.cwd(), marker, init.io);
 }
 
@@ -320,7 +331,7 @@ fn watchServer(init: std.process.Init, a: std.mem.Allocator, output: []const u8,
                 const data_path = try std.fs.path.join(a, &.{ output_dir, "bin", "data.txt" });
                 const data = std.Io.Dir.cwd().readFileAlloc(io, data_path, a, .limited(1024)) catch "missing";
                 const previous = std.Io.Dir.cwd().readFileAlloc(io, log_path, a, .limited(1 << 20)) catch "";
-                const line = try std.fmt.allocPrint(a, "{s}gen={s} data={s}\n", .{ previous, gen, std.mem.trim(u8, data, " \r\n") });
+                const line = try a.print("{s}gen={s} data={s}\n", .{ previous, gen, std.mem.trim(u8, data, " \r\n") });
                 try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = log_path, .data = line });
             }
         } else |_| {}
@@ -358,17 +369,17 @@ fn nested(init: std.process.Init, a: std.mem.Allocator, result: []const u8, labe
     const owner: ?[]const u8 = std.Io.Dir.cwd().readFileAlloc(io, owner_path, a, .limited(256)) catch null;
     const started = std.Io.Timestamp.now(io, .awake);
     const run = std.process.run(a, io, .{
-        .argv = &.{ labelle, "generate", try std.fmt.allocPrint(a, "--platform={s}", .{target}), "--progress=off" },
+        .argv = &.{ labelle, "generate", try a.print("--platform={s}", .{target}), "--progress=off" },
         .cwd = .{ .path = project },
         .environ_map = &env,
     });
     const elapsed_ms = @divTrunc(std.Io.Timestamp.now(io, .awake).nanoseconds - started.nanoseconds, std.time.ns_per_ms);
     const code: []const u8, const stderr: []const u8 = if (run) |r| .{ switch (r.term) {
-        .exited => |c| try std.fmt.allocPrint(a, "{d}", .{c}),
+        .exited => |c| try a.print("{d}", .{c}),
         else => "signal",
     }, r.stderr } else |err| .{ @errorName(err), "" };
     const report = try std.json.Stringify.valueAlloc(a, .{ .code = code, .elapsed_ms = elapsed_ms, .marker = marker, .owner = owner, .stderr = stderr }, .{});
-    const tmp = try std.fmt.allocPrint(a, "{s}.tmp", .{result});
+    const tmp = try a.print("{s}.tmp", .{result});
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = tmp, .data = report });
     try std.Io.Dir.cwd().rename(tmp, std.Io.Dir.cwd(), result, io);
 }

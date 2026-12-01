@@ -39,9 +39,7 @@ pub fn build(b: *std.Build) void {
     b.installArtifact(gen_exe);
 
     const gen_run = b.addRunArtifact(gen_exe);
-    if (b.args) |args| {
-        gen_run.addArgs(args);
-    }
+    gen_run.addPassthruArgs();
     const gen_step = b.step("generate", "Generate assembler from project.labelle");
     gen_step.dependOn(&gen_run.step);
 
@@ -74,12 +72,15 @@ pub fn build(b: *std.Build) void {
             .link_libc = true,
         }),
     });
-    const child_fixture_install = b.addInstallArtifact(child_fixture, .{});
     const test_fixtures = b.addOptions();
-    test_fixtures.addOption([]const u8, "child_exe", b.getInstallPath(.bin, child_fixture.out_filename));
+    // Zig 0.17: install paths are not known while build.zig runs (the
+    // configurer is a separate process from the maker), so the fixture is
+    // handed over as the compile step's emitted binary rather than its
+    // `zig-out/bin` copy. That also makes the test depend on it directly.
+    test_fixtures.addOptionPath("child_exe", child_fixture.getEmittedBin());
     // The source tree, for the reserved-environment-name guard
     // (`config.zig`), which checks every `LABELLE_*` name the CLI spells.
-    test_fixtures.addOption([]const u8, "src_dir", b.pathFromRoot("src"));
+    test_fixtures.addOptionPathDirectory("src_dir", b.path("src"));
     cli_tests.root_module.addOptions("test_fixtures", test_fixtures);
     // `docs/shader-materials.md` quotes material_toolchain.zig's diagnostics
     // and its Windows extension lists verbatim. The toolchain tests embed the
@@ -87,7 +88,6 @@ pub fn build(b: *std.Build) void {
     // hand (cli#389 follow-up: two stale quotes shipped in one PR).
     cli_tests.root_module.addAnonymousImport("shader_materials_doc", .{ .root_source_file = b.path("docs/shader-materials.md") });
     const run_cli_tests = b.addRunArtifact(cli_tests);
-    run_cli_tests.step.dependOn(&child_fixture_install.step);
     const test_step = b.step("test", "Run CLI unit tests");
     test_step.dependOn(&run_cli_tests.step);
 
@@ -192,7 +192,7 @@ pub fn build(b: *std.Build) void {
 /// the shrinking migration allowlist (RFC #406, docs/rfc-package-commands.md
 /// "Enforcement"). The test walks src/, so it always runs on the HOST, from
 /// the repo root. Part of `zig build test`; `zig build test-guard` runs it alone.
-fn addAgnosticGuard(b: *std.Build, test_step: *std.Build.Step, optimize: std.builtin.OptimizeMode) void {
+fn addAgnosticGuard(b: *std.Build, test_step: *std.Build.Step, optimize: std.lang.Optimize) void {
     const guard_tests = b.addTest(.{
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/agnostic_guard_test.zig"),
@@ -215,7 +215,7 @@ fn addAgnosticGuard(b: *std.Build, test_step: *std.Build.Step, optimize: std.bui
 /// third-party code lives outside `src/`, so the agnostic guard does not
 /// scan upstream comments — cli#471 X2): PNG/TGA/BMP decode and
 /// PNG/BMP/TGA/JPEG encode, with its headers on the include path.
-/// Three consumers `@cImport` those headers: `src/cli/bake.zig` (decode,
+/// Three consumers call into it through `src/stb.zig`: `src/cli/bake.zig` (decode,
 /// for the PNG→LRGBA prebake), `src/texpack/` (decode + encode, for
 /// `labelle pack`), and `src/cli/screenshot_format.zig` (decode + encode,
 /// to re-encode a `--screenshot` capture into the requested format —

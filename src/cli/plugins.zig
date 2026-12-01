@@ -99,20 +99,20 @@ pub fn readPluginMeta(allocator: std.mem.Allocator, plugin_dir: []const u8) erro
     };
     defer allocator.free(raw);
 
-    const raw_z = try allocator.dupeZ(u8, raw);
+    const raw_z = try allocator.dupeSentinel(u8, raw, 0);
     defer allocator.free(raw_z);
 
-    const parsed = std.zon.parse.fromSliceAlloc(ZonPluginMeta, allocator, raw_z, null, .{
-        .ignore_unknown_fields = true,
-    }) catch |err| {
+    // Zig 0.17's ZON parser allocates the value in an arena and has no
+    // per-value free, so the parse gets a scratch arena of its own.
+    var zon_arena = std.heap.ArenaAllocator.init(allocator);
+    defer zon_arena.deinit();
+    const parsed = @import("util.zig").parseZon(ZonPluginMeta, zon_arena.allocator(), raw_z, .{ .ignore_unknown_fields = true }) catch |err| {
         if (err == error.OutOfMemory) return error.OutOfMemory;
         std.debug.print("labelle: warning: could not parse '{s}': {s} — listing it without license/author\n", .{ manifest_path, @errorName(err) });
         return null;
     };
-    // The parser deep-copies strings; free the whole parsed value after
-    // re-duping the fields we keep so ownership is a single, simple
-    // `PluginMeta.deinit`.
-    defer std.zon.parse.free(allocator, parsed);
+    // The parser deep-copies strings into `zon_arena`; the fields we keep
+    // are re-duped so ownership is a single, simple `PluginMeta.deinit`.
 
     const name = try allocator.dupe(u8, parsed.name);
     errdefer allocator.free(name);

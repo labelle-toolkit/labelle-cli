@@ -500,7 +500,7 @@ pub const Reporter = struct {
         self.mutex.unlock(self.io);
         if (terminal) return;
         var buf: [max_detail_len]u8 = undefined;
-        const detail = std.fmt.bufPrint(&buf, "{s} failed", .{stage}) catch "build failed";
+        const detail = std.mem.print(&buf, "{s} failed", .{stage}) catch "build failed";
         self.finishFailed(exit_code, detail);
     }
 

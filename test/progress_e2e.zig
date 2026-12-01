@@ -328,7 +328,7 @@ test "progress feed e2e: real build --progress=json, concurrent status file, fai
     const assembler_bin = (try envOpt(a, "LABELLE_ASSEMBLER")) orelse return error.SkipZigTest;
     if (assembler_bin.len == 0 or deps_dir.len == 0) return error.SkipZigTest;
 
-    const exe_suffix = if (builtin.os.tag == .windows) ".exe" else "";
+    const exe_suffix = if (builtin.target.os.tag == .windows) ".exe" else "";
     const cli_bin_raw = (try envOpt(a, "LABELLE_E2E_CLI_BIN")) orelse
         try std.fs.path.join(a, &.{ "zig-out", "bin", "labelle" ++ exe_suffix });
     const cli_src = (try envOpt(a, "LABELLE_E2E_CLI_SRC")) orelse
@@ -366,7 +366,7 @@ test "progress feed e2e: real build --progress=json, concurrent status file, fai
     const base_len = try tmp.dir.realPath(io, &base_buf);
     const project_dir = try std.fs.path.join(a, &.{ base_buf[0..base_len], "progress_e2e" });
 
-    const project_labelle = try std.fmt.allocPrint(a,
+    const project_labelle = try a.print(
         \\.{{
         \\    .name = "progress_e2e", .title = "progress_e2e", .width = 800, .height = 600, .target_fps = 60,
         \\    .y_axis = .up,

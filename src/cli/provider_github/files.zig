@@ -16,7 +16,7 @@ pub fn cacheRoot(a: std.mem.Allocator) ![]const u8 {
 pub fn uniqueName(a: std.mem.Allocator, prefix: []const u8) ![]const u8 {
     var random: [16]u8 = undefined;
     config.globalIo().random(&random);
-    return std.fmt.allocPrint(a, "{s}-{s}", .{ prefix, std.fmt.bytesToHex(random, .lower) });
+    return a.print("{s}-{s}", .{ prefix, std.fmt.bytesToHex(random, .lower) });
 }
 
 pub fn sha256Hex(a: std.mem.Allocator, data: []const u8) ![]const u8 {

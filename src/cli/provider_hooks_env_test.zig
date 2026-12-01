@@ -105,7 +105,7 @@ const Harness = struct {
 
     fn planned(self: *Harness, i: usize) hooks.Planned {
         const entry = self.provider.meta.hooks[i];
-        return .{ .provider = &self.provider, .hook = entry, .qualified = std.fmt.allocPrint(self.arena.allocator(), "pkg/{s}", .{entry.id}) catch unreachable };
+        return .{ .provider = &self.provider, .hook = entry, .qualified = self.arena.allocator().print("pkg/{s}", .{entry.id}) catch unreachable };
     }
 
     fn out(self: *Harness) []const u8 {

@@ -374,12 +374,12 @@ fn checkZig(arena: std.mem.Allocator, project_dir: []const u8) Check {
         break :blk true;
     };
     if (installed) {
-        return .{ .name = "Zig toolchain", .ok = true, .detail = std.fmt.allocPrint(arena, "managed zig {s} ({s})", .{ resolved.version, resolved.source.label() }) catch "managed zig" };
+        return .{ .name = "Zig toolchain", .ok = true, .detail = arena.print("managed zig {s} ({s})", .{ resolved.version, resolved.source.label() }) catch "managed zig" };
     }
     return .{
         .name = "Zig toolchain",
         .ok = true,
-        .detail = std.fmt.allocPrint(arena, "managed zig {s} — will download + verify on first build", .{resolved.version}) catch "managed zig (not yet installed)",
+        .detail = arena.print("managed zig {s} — will download + verify on first build", .{resolved.version}) catch "managed zig (not yet installed)",
     };
 }
 
@@ -389,13 +389,12 @@ fn checkOverride(arena: std.mem.Allocator, source: []const u8, path: []const u8,
     const name = "Zig toolchain";
     const verified = zig_toolchain.verifyBinary(arena, path, required) catch
         return .{ .name = name, .ok = false, .hint = "could not check the Zig override (out of memory)" };
-    const fmt = std.fmt.allocPrint;
     return switch (verified) {
-        .ok => .{ .name = name, .ok = true, .detail = fmt(arena, "{s} override: {s} (zig {s}, verified)", .{ source, path, required }) catch "override verified" },
-        .missing => .{ .name = name, .ok = false, .hint = fmt(arena, "{s} override '{s}' does not exist", .{ source, path }) catch "override does not exist" },
-        .not_executable => .{ .name = name, .ok = false, .hint = fmt(arena, "{s} override '{s}' is not an executable file", .{ source, path }) catch "override is not executable" },
-        .failed => .{ .name = name, .ok = false, .hint = fmt(arena, "{s} override '{s}' did not run `zig version`", .{ source, path }) catch "override did not run" },
-        .version => |reported| .{ .name = name, .ok = false, .hint = fmt(arena, "{s} override '{s}' is Zig {s}; this project requires {s}", .{ source, path, reported, required }) catch "override has the wrong version" },
+        .ok => .{ .name = name, .ok = true, .detail = arena.print("{s} override: {s} (zig {s}, verified)", .{ source, path, required }) catch "override verified" },
+        .missing => .{ .name = name, .ok = false, .hint = arena.print("{s} override '{s}' does not exist", .{ source, path }) catch "override does not exist" },
+        .not_executable => .{ .name = name, .ok = false, .hint = arena.print("{s} override '{s}' is not an executable file", .{ source, path }) catch "override is not executable" },
+        .failed => .{ .name = name, .ok = false, .hint = arena.print("{s} override '{s}' did not run `zig version`", .{ source, path }) catch "override did not run" },
+        .version => |reported| .{ .name = name, .ok = false, .hint = arena.print("{s} override '{s}' is Zig {s}; this project requires {s}", .{ source, path, reported, required }) catch "override has the wrong version" },
     };
 }
 
@@ -412,7 +411,7 @@ fn checkPython(arena: std.mem.Allocator) Check {
     // install reports not-ok instead of faking readiness (PR #291 review).
     if (python_provision.managedPythonOk(arena)) {
         const exe = python_provision.findPythonExe(arena) orelse unreachable;
-        return .{ .name = python_check_name, .ok = true, .required = false, .detail = std.fmt.allocPrint(arena, "managed: {s}", .{exe}) catch "managed" };
+        return .{ .name = python_check_name, .ok = true, .required = false, .detail = arena.print("managed: {s}", .{exe}) catch "managed" };
     }
     if (python_provision.systemPythonOk(arena)) {
         return .{ .name = python_check_name, .ok = true, .required = false, .detail = "system python3 on PATH" };
@@ -459,11 +458,11 @@ test "doctor: a Zig override is verified, not assumed: missing, wrong version, r
     try std.testing.expect(!checkOverride(a, "--zig", dir, "0.16.0").ok);
 
     // Scripts that answer `zig version`: POSIX shells only.
-    if (builtin.os.tag == .windows) return;
+    if (builtin.target.os.tag == .windows) return;
     const Fake = struct {
         fn write(d: std.Io.Dir, name: []const u8, version: []const u8) !void {
             var buf: [128]u8 = undefined;
-            const text = try std.fmt.bufPrint(&buf, "#!/bin/sh\necho {s}\n", .{version});
+            const text = try std.mem.print(&buf, "#!/bin/sh\necho {s}\n", .{version});
             try d.writeFile(config.globalIo(), .{ .sub_path = name, .data = text, .flags = .{ .permissions = .executable_file } });
         }
     };

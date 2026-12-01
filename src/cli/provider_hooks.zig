@@ -392,7 +392,7 @@ pub fn runPhaseReporting(site: *Site, list: []const Planned, step: contract.Step
         const outcome_file: ?[]const u8 = if (outcome_dir) |dir| try std.fs.path.join(a, &.{ dir, run_outcome.file_name }) else null;
         var hook_run_options = run_options;
         if (hook_run_options) |*options| options.outcome_file = outcome_file;
-        if (site.reporter) |r| r.beginPhaseOrStep(progressPhase(step), try std.fmt.allocPrint(a, "hook {s}", .{planned.qualified}));
+        if (site.reporter) |r| r.beginPhaseOrStep(progressPhase(step), try a.print("hook {s}", .{planned.qualified}));
         std.debug.print("labelle: running {s} hook '{s}' for {s} ({s})\n", .{ @tagName(phase), planned.qualified, @tagName(step), site.target });
         const code = try site.run_tool(a, site.host.?, site.root, provider, .{ .build_step = planned.hook.build_step, .executable = planned.hook.executable }, .{
             .invocation = invocation,
@@ -457,7 +457,7 @@ fn privateDir(a: std.mem.Allocator, host: dispatch.Host, kind: []const u8) ![]co
 fn absorbEnvFile(site: *Site, a: std.mem.Allocator, planned: Planned, invocation: contract.Invocation, path: []const u8) !void {
     const qualified = planned.qualified;
     const read = provider_env.readFile(a, path, site.env_file_cap) catch |err| switch (err) {
-        error.StreamTooLong => return rejectEnvFile(site, qualified, try std.fmt.allocPrint(a, "the file is larger than the {d}-byte cap", .{site.env_file_cap})),
+        error.StreamTooLong => return rejectEnvFile(site, qualified, try a.print("the file is larger than the {d}-byte cap", .{site.env_file_cap})),
         else => return err,
     };
     const bytes = read orelse return;
@@ -469,12 +469,12 @@ fn absorbEnvFile(site: *Site, a: std.mem.Allocator, planned: Planned, invocation
     if (file.build_options != null) {
         const provider = planned.provider;
         if (!provider.meta.ownsTarget(site.target))
-            return rejectEnvFile(site, qualified, try std.fmt.allocPrint(a, "build_options may only come from the owner of target '{s}', not package '{s}'", .{ site.target, provider.meta.name }));
+            return rejectEnvFile(site, qualified, try a.print("build_options may only come from the owner of target '{s}', not package '{s}'", .{ site.target, provider.meta.name }));
         if (!contract.buildOptionsSlot(invocation))
-            return rejectEnvFile(site, qualified, try std.fmt.allocPrint(a, "build_options may only come from a 'before generate' or 'before build' hook, not '{s} {s}'", .{ @tagName(invocation.phase.?), @tagName(invocation.step.?) }));
+            return rejectEnvFile(site, qualified, try a.print("build_options may only come from a 'before generate' or 'before build' hook, not '{s} {s}'", .{ @tagName(invocation.phase.?), @tagName(invocation.step.?) }));
         const wire = manifest.negotiate(provider.meta.command_contract orelse "") catch "none";
         if (!contract.carriesBuildOptions(wire))
-            return rejectEnvFile(site, qualified, try std.fmt.allocPrint(a, "build_options need provider contract >= {s}; package '{s}' speaks {s}", .{ contract.build_options_since, provider.meta.name, wire }));
+            return rejectEnvFile(site, qualified, try a.print("build_options need provider contract >= {s}; package '{s}' speaks {s}", .{ contract.build_options_since, provider.meta.name, wire }));
     }
     site.env.add(site.backing, a, qualified, file, &diag) catch |err| switch (err) {
         error.InvalidEnvFile => {
@@ -763,7 +763,7 @@ test "provider hooks: an unpinned provider is refused before the host compiler i
         }
     };
     // Production wiring: the default resolver IS the real one.
-    try std.testing.expect((std.meta.fieldInfo(Site, .resolve_host).defaultValue() orelse return error.TestUnexpectedResult) == dispatch.resolveHost);
+    try std.testing.expect((@import("util.zig").fieldDefault(Site, "resolve_host") orelse return error.TestUnexpectedResult) == dispatch.resolveHost);
     var unpinned = Fixture.provider("pkg", &.{}, &.{Fixture.hook("h", .build, "desktop", .after, &.{})});
     unpinned.dep.repo = "example/pkg";
     unpinned.verified = false;

@@ -46,7 +46,7 @@ test "watch replan re-reads the project and provider manifests on every call" {
     const Manifest = struct {
         fn writeAt(dir: std.Io.Dir, sub_path: []const u8, targets: []const u8, hooks: []const u8) !void {
             var buf: [1024]u8 = undefined;
-            const text = try std.fmt.bufPrint(&buf, ".{{ .name = \"pkg\", .manifest_version = 2, .command_contract = \">=1.0.0 <2.0.0\", .targets = .{{ {s} }}, .hooks = .{{ {s} }} }}", .{ targets, hooks });
+            const text = try std.mem.print(&buf, ".{{ .name = \"pkg\", .manifest_version = 2, .command_contract = \">=1.0.0 <2.0.0\", .targets = .{{ {s} }}, .hooks = .{{ {s} }} }}", .{ targets, hooks });
             try dir.writeFile(config.globalIo(), .{ .sub_path = sub_path, .data = text });
         }
         fn write(dir: std.Io.Dir, hooks: []const u8) !void {
@@ -152,7 +152,7 @@ const TwoStage = struct {
     const local_project = ".{ .name = \"game\", .plugins = .{ .{ .name = \"pkg\", .repo = \"local:../pkg\", .version = \"1.0.0\" } } }";
 
     fn manifest(buf: []u8, targets: []const u8, hooks: []const u8) ![]const u8 {
-        return std.fmt.bufPrint(buf, ".{{ .name = \"pkg\", .manifest_version = 2, .command_contract = \">=1.0.0 <2.0.0\", .targets = .{{ {s} }}, .hooks = .{{ {s} }} }}", .{ targets, hooks });
+        return std.mem.print(buf, ".{{ .name = \"pkg\", .manifest_version = 2, .command_contract = \">=1.0.0 <2.0.0\", .targets = .{{ {s} }}, .hooks = .{{ {s} }} }}", .{ targets, hooks });
     }
 
     const Spy = struct {
@@ -464,12 +464,12 @@ test "watch replan extracts a pinned provider once per changed pin" {
             std.crypto.hash.sha2.Sha256.hash(data, &digest, .{});
             const hex = std.fmt.bytesToHex(digest, .lower);
             var name_buf: [128]u8 = undefined;
-            const name = try std.fmt.bufPrint(&name_buf, "home/provider-archives/{s}.tar.gz", .{&hex});
+            const name = try std.mem.print(&name_buf, "home/provider-archives/{s}.tar.gz", .{&hex});
             try dir.writeFile(config.globalIo(), .{ .sub_path = name, .data = data });
             var commit_hex: [40]u8 = undefined;
             @memset(&commit_hex, commit);
             var lock_buf: [512]u8 = undefined;
-            const lock = try std.fmt.bufPrint(&lock_buf, "{{\"schema_version\":1,\"providers\":[{{\"package\":\"pkg\",\"repo\":\"example/pkg\",\"version\":\"1.0.0\",\"commit\":\"{s}\",\"sha256\":\"{s}\"}}]}}", .{ &commit_hex, &hex });
+            const lock = try std.mem.print(&lock_buf, "{{\"schema_version\":1,\"providers\":[{{\"package\":\"pkg\",\"repo\":\"example/pkg\",\"version\":\"1.0.0\",\"commit\":\"{s}\",\"sha256\":\"{s}\"}}]}}", .{ &commit_hex, &hex });
             try dir.writeFile(config.globalIo(), .{ .sub_path = "project/" ++ provider_github.lock_name, .data = lock });
         }
     };
@@ -674,10 +674,10 @@ test "watched serve shutdown runs the replanned after-run hooks" {
     const Files = struct {
         fn write(dir: std.Io.Dir, version: []const u8, hook_id: []const u8) !void {
             var buf: [1024]u8 = undefined;
-            const manifest = try std.fmt.bufPrint(&buf, ".{{ .name = \"pkg\", .manifest_version = 2, .command_contract = \">=1.0.0 <2.0.0\", .targets = .{{ \"probe-target\" }}, .hooks = .{{ .{{ .id = \"{s}\", .step = .run, .target = \"probe-target\", .when = .after, .build_step = \"tool\", .executable = \"bin/tool\" }} }} }}", .{hook_id});
+            const manifest = try std.mem.print(&buf, ".{{ .name = \"pkg\", .manifest_version = 2, .command_contract = \">=1.0.0 <2.0.0\", .targets = .{{ \"probe-target\" }}, .hooks = .{{ .{{ .id = \"{s}\", .step = .run, .target = \"probe-target\", .when = .after, .build_step = \"tool\", .executable = \"bin/tool\" }} }} }}", .{hook_id});
             try dir.writeFile(config.globalIo(), .{ .sub_path = "pkg/plugin.labelle", .data = manifest });
             var pbuf: [512]u8 = undefined;
-            const proj = try std.fmt.bufPrint(&pbuf, ".{{ .name = \"game\", .plugins = .{{ .{{ .name = \"pkg\", .repo = \"local:../pkg\", .version = \"{s}\" }} }} }}", .{version});
+            const proj = try std.mem.print(&pbuf, ".{{ .name = \"game\", .plugins = .{{ .{{ .name = \"pkg\", .repo = \"local:../pkg\", .version = \"{s}\" }} }} }}", .{version});
             try dir.writeFile(config.globalIo(), .{ .sub_path = "project/project.labelle", .data = proj });
         }
     };
@@ -918,7 +918,7 @@ test "watch replan recomputes the effective optimize mode from the owner's defau
     const Manifest = struct {
         fn write(dir: std.Io.Dir, defaults: []const u8) !void {
             var buf: [512]u8 = undefined;
-            const text = try std.fmt.bufPrint(&buf, ".{{ .name = \"pkg\", .manifest_version = 2, .command_contract = \">=1.0.0 <2.0.0\", .targets = .{{ \"probe-target\" }}, .target_defaults = .{{ {s} }} }}", .{defaults});
+            const text = try std.mem.print(&buf, ".{{ .name = \"pkg\", .manifest_version = 2, .command_contract = \">=1.0.0 <2.0.0\", .targets = .{{ \"probe-target\" }}, .target_defaults = .{{ {s} }} }}", .{defaults});
             try dir.writeFile(config.globalIo(), .{ .sub_path = "pkg/plugin.labelle", .data = text });
         }
         fn flags(args: []const []const u8) usize {

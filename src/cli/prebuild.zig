@@ -484,7 +484,7 @@ pub fn renderArgv(allocator: std.mem.Allocator, argv: []const []const u8) ![]u8 
 /// per-call-site label a feed consumer can render). Pure; writes into
 /// `buf`, which must be `progress.max_detail_len` bytes.
 pub fn failureDetail(buf: []u8, index: usize, total: usize) []const u8 {
-    return std.fmt.bufPrint(buf, "prebuild step {d}/{d} failed", .{ index + 1, total }) catch
+    return std.mem.print(buf, "prebuild step {d}/{d} failed", .{ index + 1, total }) catch
         "prebuild step failed";
 }
 
@@ -526,7 +526,7 @@ pub fn runStep(
     else
         prebuild_relay.stdoutRoute(
             opts.route_stdout_to_stderr,
-            builtin.os.tag,
+            builtin.target.os.tag,
             std.Io.File.stderr().isTty(io) catch false,
         );
 
@@ -1049,7 +1049,7 @@ pub const RecipeFingerprintSpec = struct {
     /// `.run` edited. POSIX only.
     pub const end_to_end = struct {
         test "changing .run alone forces a re-run" {
-            if (builtin.os.tag == .windows) return error.SkipZigTest;
+            if (builtin.target.os.tag == .windows) return error.SkipZigTest;
             var tmp = std.testing.tmpDir(.{});
             defer tmp.cleanup();
             const io = config.globalIo();
@@ -1097,7 +1097,7 @@ pub const RecipeFingerprintSpec = struct {
         }
 
         test "the fingerprint is persisted under .labelle/" {
-            if (builtin.os.tag == .windows) return error.SkipZigTest;
+            if (builtin.target.os.tag == .windows) return error.SkipZigTest;
             var tmp = std.testing.tmpDir(.{});
             defer tmp.cleanup();
             const io = config.globalIo();
@@ -1118,7 +1118,7 @@ pub const RecipeFingerprintSpec = struct {
         }
 
         test "an untracked step writes no state file" {
-            if (builtin.os.tag == .windows) return error.SkipZigTest;
+            if (builtin.target.os.tag == .windows) return error.SkipZigTest;
             var tmp = std.testing.tmpDir(.{});
             defer tmp.cleanup();
             const io = config.globalIo();
@@ -1211,7 +1211,7 @@ pub const NoPrebuildIsInertSpec = struct {
 pub const RunStepSpec = struct {
     pub const exit_codes = struct {
         test "a successful step returns 0" {
-            if (builtin.os.tag == .windows) return error.SkipZigTest;
+            if (builtin.target.os.tag == .windows) return error.SkipZigTest;
             var tmp = std.testing.tmpDir(.{});
             defer tmp.cleanup();
             var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
@@ -1224,7 +1224,7 @@ pub const RunStepSpec = struct {
         }
 
         test "a failing step's exact exit code is returned, not collapsed to 1" {
-            if (builtin.os.tag == .windows) return error.SkipZigTest;
+            if (builtin.target.os.tag == .windows) return error.SkipZigTest;
             var tmp = std.testing.tmpDir(.{});
             defer tmp.cleanup();
             var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
@@ -1245,7 +1245,7 @@ pub const RunStepSpec = struct {
     /// still failing a relay that waits for the descendant.
     pub const relay_is_bounded = struct {
         fn elapsedNs(relay_test: RelayTest) !u64 {
-            if (builtin.os.tag == .windows) return error.SkipZigTest;
+            if (builtin.target.os.tag == .windows) return error.SkipZigTest;
             var tmp = std.testing.tmpDir(.{});
             defer tmp.cleanup();
             const io = config.globalIo();
@@ -1270,7 +1270,7 @@ pub const RunStepSpec = struct {
 
     pub const cwd_is_project_root = struct {
         test "the step runs with the project root as cwd" {
-            if (builtin.os.tag == .windows) return error.SkipZigTest;
+            if (builtin.target.os.tag == .windows) return error.SkipZigTest;
             var tmp = std.testing.tmpDir(.{});
             defer tmp.cleanup();
             const io = config.globalIo();
@@ -1292,7 +1292,7 @@ pub const RunStepSpec = struct {
 
     pub const no_shell_interpretation = struct {
         test "argv is passed verbatim — no shell metacharacter expansion" {
-            if (builtin.os.tag == .windows) return error.SkipZigTest;
+            if (builtin.target.os.tag == .windows) return error.SkipZigTest;
             var tmp = std.testing.tmpDir(.{});
             defer tmp.cleanup();
             const io = config.globalIo();
@@ -1319,7 +1319,7 @@ pub const RunStepSpec = struct {
 
     pub const spawn_failure = struct {
         test "a missing program reports PrebuildSpawnFailed, not a crash" {
-            if (builtin.os.tag == .windows) return error.SkipZigTest;
+            if (builtin.target.os.tag == .windows) return error.SkipZigTest;
             var tmp = std.testing.tmpDir(.{});
             defer tmp.cleanup();
             var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
@@ -1340,7 +1340,7 @@ pub const RunStepSpec = struct {
 pub const RunAllSpec = struct {
     pub const ordering = struct {
         test "steps run in declared order" {
-            if (builtin.os.tag == .windows) return error.SkipZigTest;
+            if (builtin.target.os.tag == .windows) return error.SkipZigTest;
             var tmp = std.testing.tmpDir(.{});
             defer tmp.cleanup();
             const io = config.globalIo();
@@ -1363,7 +1363,7 @@ pub const RunAllSpec = struct {
         // first has recorded what produced `gen.txt`. Run 1 proves the
         // conservative default (no record = run), run 2 the skip.
         test "a step whose outputs are current is skipped on the next run" {
-            if (builtin.os.tag == .windows) return error.SkipZigTest;
+            if (builtin.target.os.tag == .windows) return error.SkipZigTest;
             var tmp = std.testing.tmpDir(.{});
             defer tmp.cleanup();
             const io = config.globalIo();
@@ -1392,7 +1392,7 @@ pub const RunAllSpec = struct {
         }
 
         test "a step with no inputs/outputs runs unconditionally" {
-            if (builtin.os.tag == .windows) return error.SkipZigTest;
+            if (builtin.target.os.tag == .windows) return error.SkipZigTest;
             var tmp = std.testing.tmpDir(.{});
             defer tmp.cleanup();
             const io = config.globalIo();
@@ -1428,7 +1428,7 @@ pub const RunAllSpec = struct {
         // validating inside the execution loop let step 1 mutate the
         // project before step 2 was found to be malformed.
         test "a malformed LATER step stops the valid first step from running" {
-            if (builtin.os.tag == .windows) return error.SkipZigTest;
+            if (builtin.target.os.tag == .windows) return error.SkipZigTest;
             var tmp = std.testing.tmpDir(.{});
             defer tmp.cleanup();
             const io = config.globalIo();
@@ -1453,7 +1453,7 @@ pub const RunAllSpec = struct {
         }
 
         test "an empty argv[0] in a later step is caught the same way" {
-            if (builtin.os.tag == .windows) return error.SkipZigTest;
+            if (builtin.target.os.tag == .windows) return error.SkipZigTest;
             var tmp = std.testing.tmpDir(.{});
             defer tmp.cleanup();
             const io = config.globalIo();
@@ -1481,7 +1481,7 @@ pub const RunAllSpec = struct {
     /// not reloaded onto a stale bundle.
     pub const non_fatal_mode = struct {
         test "a failing step returns an error instead of exiting the process" {
-            if (builtin.os.tag == .windows) return error.SkipZigTest;
+            if (builtin.target.os.tag == .windows) return error.SkipZigTest;
             var tmp = std.testing.tmpDir(.{});
             defer tmp.cleanup();
             var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
@@ -1496,7 +1496,7 @@ pub const RunAllSpec = struct {
         }
 
         test "a succeeding step still runs normally in non-fatal mode" {
-            if (builtin.os.tag == .windows) return error.SkipZigTest;
+            if (builtin.target.os.tag == .windows) return error.SkipZigTest;
             var tmp = std.testing.tmpDir(.{});
             defer tmp.cleanup();
             const io = config.globalIo();
@@ -1540,13 +1540,7 @@ pub const ParsePrebuildSpec = struct {
             ;
             var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
             defer arena.deinit();
-            const cfg = try std.zon.parse.fromSliceAlloc(
-                project_config.ProjectConfig,
-                arena.allocator(),
-                src,
-                null,
-                .{ .ignore_unknown_fields = true },
-            );
+            const cfg = try @import("util.zig").parseZon(project_config.ProjectConfig, arena.allocator(), src, .{ .ignore_unknown_fields = true });
 
             try std.testing.expectEqual(@as(usize, 1), cfg.prebuild.len);
             try std.testing.expectEqualStrings("python3", cfg.prebuild[0].run[0]);
@@ -1566,13 +1560,7 @@ pub const ParsePrebuildSpec = struct {
             ;
             var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
             defer arena.deinit();
-            const cfg = try std.zon.parse.fromSliceAlloc(
-                project_config.ProjectConfig,
-                arena.allocator(),
-                src,
-                null,
-                .{ .ignore_unknown_fields = true },
-            );
+            const cfg = try @import("util.zig").parseZon(project_config.ProjectConfig, arena.allocator(), src, .{ .ignore_unknown_fields = true });
 
             try std.testing.expectEqual(@as(usize, 0), cfg.prebuild[0].inputs.len);
             try std.testing.expectEqual(@as(usize, 0), cfg.prebuild[0].outputs.len);
@@ -1582,13 +1570,7 @@ pub const ParsePrebuildSpec = struct {
             @setEvalBranchQuota(10000);
             var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
             defer arena.deinit();
-            const cfg = try std.zon.parse.fromSliceAlloc(
-                project_config.ProjectConfig,
-                arena.allocator(),
-                ".{ .name = \"demo\" }",
-                null,
-                .{ .ignore_unknown_fields = true },
-            );
+            const cfg = try @import("util.zig").parseZon(project_config.ProjectConfig, arena.allocator(), ".{ .name = \"demo\" }", .{ .ignore_unknown_fields = true });
             try std.testing.expectEqual(@as(usize, 0), cfg.prebuild.len);
         }
     };

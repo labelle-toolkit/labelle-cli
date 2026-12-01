@@ -52,7 +52,7 @@ pub const icon_px: u32 = 256;
 /// Whether to emit the entry for this build: the explicit `--linux-desktop`
 /// opt-in anywhere, else automatically on a Linux host.
 pub fn shouldEmit(opt_in: bool) bool {
-    return opt_in or builtin.os.tag == .linux;
+    return opt_in or builtin.target.os.tag == .linux;
 }
 
 /// Characters the spec reserves in `Exec` arguments — their presence means
@@ -219,7 +219,7 @@ pub fn createFromBuild(
     var icon_abs: ?[]u8 = null;
     defer if (icon_abs) |p| allocator.free(p);
     if (maybe_img) |img| {
-        const icon_name = try std.fmt.allocPrint(allocator, "{s}.png", .{exe.name});
+        const icon_name = try allocator.print("{s}.png", .{exe.name});
         defer allocator.free(icon_name);
         const icon_path = try std.fs.path.join(allocator, &.{ out_dir, icon_name });
         errdefer allocator.free(icon_path);
@@ -238,7 +238,7 @@ pub fn createFromBuild(
         .icon_path = icon_abs,
     });
     defer allocator.free(text);
-    const entry_name = try std.fmt.allocPrint(allocator, "{s}.desktop", .{exe.name});
+    const entry_name = try allocator.print("{s}.desktop", .{exe.name});
     defer allocator.free(entry_name);
     const entry_path = try std.fs.path.join(allocator, &.{ out_dir, entry_name });
     errdefer allocator.free(entry_path);
@@ -445,10 +445,10 @@ pub const CreateFromBuildSpec = struct {
         // and escapes — so compare against the escaper, not the raw path.
         const exe_escaped = try escapeExecArg(allocator, exe_real);
         defer allocator.free(exe_escaped);
-        const want_exec = try std.fmt.allocPrint(allocator, "Exec={s}\n", .{exe_escaped});
+        const want_exec = try allocator.print("Exec={s}\n", .{exe_escaped});
         defer allocator.free(want_exec);
         try std.testing.expect(std.mem.indexOf(u8, text, want_exec) != null);
-        const want_path = try std.fmt.allocPrint(allocator, "Path={s}\n", .{target_real});
+        const want_path = try allocator.print("Path={s}\n", .{target_real});
         defer allocator.free(want_path);
         try std.testing.expect(std.mem.indexOf(u8, text, want_path) != null);
         try std.testing.expect(std.mem.indexOf(u8, text, "Name=Colony Ship\n") != null);
@@ -456,7 +456,7 @@ pub const CreateFromBuildSpec = struct {
 
         const icon_path = try std.fs.path.join(allocator, &.{ target_real, "zig-out", "game.png" });
         defer allocator.free(icon_path);
-        const want_icon = try std.fmt.allocPrint(allocator, "Icon={s}\n", .{icon_path});
+        const want_icon = try allocator.print("Icon={s}\n", .{icon_path});
         defer allocator.free(want_icon);
         try std.testing.expect(std.mem.indexOf(u8, text, want_icon) != null);
         const icon_bytes = try cwd.readFileAlloc(io, icon_path, allocator, .limited(4 << 20));
@@ -508,6 +508,6 @@ pub const CreateFromBuildSpec = struct {
 pub const ShouldEmitSpec = struct {
     test "the opt-in always wins; otherwise only a Linux host emits" {
         try std.testing.expect(shouldEmit(true));
-        try expect.equal(shouldEmit(false), builtin.os.tag == .linux);
+        try expect.equal(shouldEmit(false), builtin.target.os.tag == .linux);
     }
 };

@@ -21,7 +21,7 @@ const builtin = @import("builtin");
 const config = @import("../config.zig");
 const lock_open = @import("../lock_open.zig");
 
-const is_windows = builtin.os.tag == .windows;
+const is_windows = builtin.target.os.tag == .windows;
 
 /// Byte 0 of the file is a marker: Windows locks that byte (the range
 /// `std.Io` locks), and a locked range cannot be read through another
@@ -40,7 +40,7 @@ pub const SessionLock = struct {
     took_over: ?u64 = null,
 
     pub fn acquire(allocator: std.mem.Allocator, root: []const u8) !SessionLock {
-        const path = try std.fmt.allocPrint(allocator, "{s}.lock", .{root});
+        const path = try allocator.print("{s}.lock", .{root});
         errdefer allocator.free(path);
         if (std.fs.path.dirname(root)) |parent| try std.Io.Dir.cwd().createDirPath(config.globalIo(), parent);
         const claimed = try claim(path);
@@ -105,7 +105,7 @@ fn rewritePid(file: std.Io.File) !void {
     const io = config.globalIo();
     try file.setLength(io, 0);
     var buf: [32]u8 = undefined;
-    const text = try std.fmt.bufPrint(&buf, "#{d}\n", .{ownPid()});
+    const text = try std.mem.print(&buf, "#{d}\n", .{ownPid()});
     try file.writePositionalAll(io, text, 0);
 }
 
@@ -149,7 +149,7 @@ fn parseOwner(bytes: []const u8) ?u64 {
 
 fn ownPid() u64 {
     if (is_windows) return GetCurrentProcessId();
-    if (builtin.os.tag == .linux) return @intCast(std.os.linux.getpid());
+    if (builtin.target.os.tag == .linux) return @intCast(std.os.linux.getpid());
     return @intCast(std.c.getpid());
 }
 

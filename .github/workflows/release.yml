@@ -39,7 +39,7 @@ jobs:
           path: labelle-gui
       - uses: mlugg/setup-zig@v2
         with:
-          version: 0.16.0
+          version: 0.17.1
       - run: zig build -Doptimize=ReleaseSafe -Dcpu=baseline -Dversion=${GITHUB_REF#refs/tags/v}
       - uses: actions/upload-artifact@v4
         with:
@@ -72,7 +72,7 @@ jobs:
           path: labelle-gui
       - uses: mlugg/setup-zig@v2
         with:
-          version: 0.16.0
+          version: 0.17.1
       - run: zig build -Doptimize=ReleaseSafe -Dtarget=aarch64-linux -Dversion=${GITHUB_REF#refs/tags/v}
       - uses: actions/upload-artifact@v4
         with:
@@ -105,7 +105,7 @@ jobs:
           path: labelle-gui
       - uses: mlugg/setup-zig@v2
         with:
-          version: 0.16.0
+          version: 0.17.1
       - run: zig build -Doptimize=ReleaseSafe -Dtarget=x86_64-macos -Dversion=${GITHUB_REF#refs/tags/v}
       - uses: actions/upload-artifact@v4
         with:
@@ -138,7 +138,7 @@ jobs:
           path: labelle-gui
       - uses: mlugg/setup-zig@v2
         with:
-          version: 0.16.0
+          version: 0.17.1
       - run: zig build -Doptimize=ReleaseSafe -Dtarget=aarch64-macos -Dversion=${GITHUB_REF#refs/tags/v}
       - uses: actions/upload-artifact@v4
         with:
@@ -171,7 +171,7 @@ jobs:
           path: labelle-gui
       - uses: mlugg/setup-zig@v2
         with:
-          version: 0.16.0
+          version: 0.17.1
       - run: zig build -Doptimize=ReleaseSafe -Dcpu=baseline "-Dversion=$($env:GITHUB_REF -replace 'refs/tags/v','')"
       - uses: actions/upload-artifact@v4
         with:

@@ -8,20 +8,27 @@ pub const Entry = struct { package: []const u8, file: []const u8 };
 /// the offending mapping before returning the error (the verbose
 /// `config.readProjectConfig` path, codex #460): without it a bad mapping
 /// made `build`/`generate`/`run` exit 1 with no message.
-pub fn validateProject(a: std.mem.Allocator, source: [:0]const u8, labelle_path: ?[]const u8) !void {
+pub fn validateProject(gpa: std.mem.Allocator, source: [:0]const u8, labelle_path: ?[]const u8) !void {
+    // Zig 0.17's ZON parser allocates values and diagnostics in an arena
+    // (no per-value free); everything parsed here is scratch.
+    var arena_state = std.heap.ArenaAllocator.init(gpa);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
     const entries = try parseReporting(a, source, labelle_path);
-    defer std.zon.parse.free(a, entries);
     if (entries.len == 0) return;
-    // Validate before parsing the full ProjectConfig, whose static defaults
-    // cannot be safely released with zon.parse.free on a later rejection.
+    // Validate before parsing the full ProjectConfig.
     const References = struct { plugins: []const struct { name: []const u8 } = &.{} };
-    var diag: std.zon.parse.Diagnostics = .{};
-    defer diag.deinit(a);
-    const refs = std.zon.parse.fromSliceAlloc(References, a, source, &diag, .{ .ignore_unknown_fields = true }) catch |err| {
-        if (labelle_path) |path| std.debug.print("labelle: could not parse '{s}': {any}\n{f}", .{ path, err, &diag });
+    var diag: std.zon.parse.Diagnostics = undefined;
+    const refs = std.zon.parse.fromSlice(References, .{
+        .gpa = gpa,
+        .arena = a,
+        .source = source,
+        .diagnostics = &diag,
+        .ignore_unknown_fields = true,
+    }) catch |err| {
+        if (labelle_path) |path| std.debug.print("labelle: could not parse '{s}': {any}\n{f}\n", .{ path, err, diag.fmt(path) });
         return err;
     };
-    defer std.zon.parse.free(a, refs);
     var bad: usize = 0;
     validateAt(entries, refs.plugins, &bad) catch |err| {
         if (labelle_path) |path| report(path, err, bad, entries[bad]);
@@ -76,35 +83,37 @@ fn validateAt(entries: []const Entry, plugins: anytype, bad: *usize) !void {
 }
 
 /// Strictly parse this subtree even when a caller ignores other project fields.
-/// Caller frees the returned entries with std.zon.parse.free.
-pub fn parse(a: std.mem.Allocator, source: [:0]const u8) ![]const Entry {
-    return parseReporting(a, source, null);
+/// The returned entries live in `arena`, which must be one (Zig 0.17's ZON
+/// parser has no per-value free); it also serves the scratch allocations.
+pub fn parse(arena: std.mem.Allocator, source: [:0]const u8) ![]const Entry {
+    return parseReporting(arena, source, null);
 }
 
 /// `parse`; a non-null `labelle_path` prints why the subtree was rejected.
 fn parseReporting(a: std.mem.Allocator, source: [:0]const u8, labelle_path: ?[]const u8) ![]const Entry {
-    var transferred = false;
-    var ast = try std.zig.Ast.parse(a, source, .zon);
-    defer if (!transferred) ast.deinit(a);
+    var ast = try std.zig.Ast.parse(a, source, .{ .mode = .zon });
+    defer ast.deinit(a);
     if (ast.errors.len != 0) return syntaxError(labelle_path);
     var zoir = try std.zig.ZonGen.generate(a, ast, .{ .parse_str_lits = false });
-    defer if (!transferred) zoir.deinit(a);
+    defer zoir.deinit(a);
     if (zoir.hasCompileErrors()) return syntaxError(labelle_path);
-    const fields = switch (std.zig.Zoir.Node.Index.root.get(zoir)) {
+    const fields = switch (std.zig.Zoir.Node.Index.root.get(&zoir)) {
         .struct_literal => |fields| fields,
         else => return &.{}, // The owning project parser diagnoses the root.
     };
     for (fields.names, 0..) |name, i| {
-        if (std.mem.eql(u8, name.get(zoir), "provider_config")) {
-            // Diagnostics takes ownership of the AST/ZOIR and any error text.
-            // Passing null leaks unexpected-field diagnostics in Zig 0.16.
-            var diag: std.zon.parse.Diagnostics = .{};
-            transferred = true;
-            defer diag.deinit(a);
-            return std.zon.parse.fromZoirNodeAlloc([]const Entry, a, ast, zoir, fields.vals.at(@intCast(i)), &diag, .{}) catch |err| {
+        if (std.mem.eql(u8, name.get(&zoir), "provider_config")) {
+            var diag: std.zon.parse.Diagnostics = undefined;
+            return std.zon.parse.fromZoir([]const Entry, .{
+                .arena = a,
+                .ast = &ast,
+                .zoir = &zoir,
+                .node = fields.vals.at(@intCast(i)),
+                .diagnostics = &diag,
+            }) catch |err| {
                 if (labelle_path) |path| std.debug.print(
-                    "labelle: invalid .provider_config in '{s}': malformed mapping record; each entry must be .{{ .package = \"<plugin>\", .file = \"<relative path>\" }} ({s})\n{f}",
-                    .{ path, @errorName(err), &diag },
+                    "labelle: invalid .provider_config in '{s}': malformed mapping record; each entry must be .{{ .package = \"<plugin>\", .file = \"<relative path>\" }} ({s})\n{f}\n",
+                    .{ path, @errorName(err), diag.fmt(path) },
                 );
                 return err;
             };
@@ -114,9 +123,10 @@ fn parseReporting(a: std.mem.Allocator, source: [:0]const u8, labelle_path: ?[]c
 }
 
 test "provider settings: strict mapping, declarations and portable paths" {
-    const a = std.testing.allocator;
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
     const entries = try parse(a, ".{ .unrelated = true, .provider_config = .{ .{ .package = \"fixture\", .file = \"providers/settings.json\" } } }");
-    defer std.zon.parse.free(a, entries);
     const plugins = [_]struct { name: []const u8 }{.{ .name = "fixture" }};
     try validate(entries, &plugins);
     try std.testing.expectError(error.ParseZon, parse(a, ".{ .provider_config = .{ .{ .package = \"fixture\", .file = \"x\", .typo = true } } }"));

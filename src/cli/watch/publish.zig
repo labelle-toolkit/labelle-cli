@@ -31,7 +31,7 @@ const builtin = @import("builtin");
 const config = @import("../config.zig");
 const tree = @import("tree.zig");
 
-const is_windows = builtin.os.tag == .windows;
+const is_windows = builtin.target.os.tag == .windows;
 
 /// Checks a rebuild runs inside the publication (`Publisher.publish`), so
 /// the publication is part of the rebuild's transaction (cli#474):
@@ -178,9 +178,9 @@ pub const Publisher = struct {
         var k: u32 = 0;
         while (k < 1000) : (k += 1) {
             const name = if (k == 0)
-                try std.fmt.allocPrint(a, "published-{d}", .{n})
+                try a.print("published-{d}", .{n})
             else
-                try std.fmt.allocPrint(a, "published-{d}-{d}", .{ n, k });
+                try a.print("published-{d}-{d}", .{ n, k });
             errdefer a.free(name);
             const path = try std.fs.path.join(a, &.{ self.root, name });
             defer a.free(path);
@@ -218,7 +218,7 @@ pub const Publisher = struct {
     fn switchTo(self: *Publisher, name: []const u8, dest: []const u8, restore: ?[]const u8) !void {
         if (is_windows) return self.retargetJunction(dest, restore);
         const io = config.globalIo();
-        const tmp = try std.fmt.allocPrint(self.allocator, "{s}.tmp-{s}", .{ self.output_dir, name });
+        const tmp = try self.allocator.print("{s}.tmp-{s}", .{ self.output_dir, name });
         defer self.allocator.free(tmp);
         std.Io.Dir.cwd().deleteFile(io, tmp) catch {};
         try std.Io.Dir.cwd().symLink(io, name, tmp, .{ .is_directory = true });
@@ -228,10 +228,10 @@ pub const Publisher = struct {
 
     pub fn writeGeneration(self: *Publisher, n: u64) anyerror!void {
         const io = config.globalIo();
-        const tmp = try std.fmt.allocPrint(self.allocator, "{s}.tmp", .{self.generation_file});
+        const tmp = try self.allocator.print("{s}.tmp", .{self.generation_file});
         defer self.allocator.free(tmp);
         var buf: [24]u8 = undefined;
-        try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = tmp, .data = try std.fmt.bufPrint(&buf, "{d}\n", .{n}) });
+        try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = tmp, .data = try std.mem.print(&buf, "{d}\n", .{n}) });
         // Windows refuses to replace a file another process holds open
         // without delete sharing (a consumer mid-read): retry briefly.
         var attempt: u32 = 0;

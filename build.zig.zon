@@ -1,8 +1,8 @@
 .{
     .fingerprint = 0xa3d95bf7b905a401,
     .name = .labelle_cli,
-    .version = "4.1.3",
-    .minimum_zig_version = "0.16.0",
+    .version = "5.0.0",
+    .minimum_zig_version = "0.17.1",
     .dependencies = .{
         // Issue #217: labelle-cli is a thin driver over the standalone
         // labelle-assembler binary — it no longer compiles in the
@@ -12,8 +12,8 @@
         // schema (src/cli/project_config.zig) and its own self-contained
         // assembler-binary bootstrap (src/cli/asm_cache.zig).
         .zspec = .{
-            .url = "https://github.com/apotema/zspec/archive/v0.9.1.tar.gz",
-            .hash = "zspec-0.9.1-jaKLbbX4AwBKANdetxzzWc3UTO0UY0lcJJzTagQHlt5K",
+            .url = "https://github.com/apotema/zspec/archive/v0.10.0.tar.gz",
+            .hash = "zspec-0.10.0-jaKLbbQlBABK3_qQJn5tDMF0wbJmepYdXFQug35tOur4",
         },
         // `labelle pack` (#214) decodes/encodes PNG via the vendored stb
         // C sources in src/cli/ (stb_image*.h + stb_image_impl.c), wired

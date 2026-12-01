@@ -22,7 +22,7 @@ pub var cancel_requested: std.atomic.Value(bool) = .init(false);
 
 /// Register the stop handler for this process. Idempotent.
 pub fn installCancelHandler() void {
-    if (builtin.os.tag == .windows) {
+    if (builtin.target.os.tag == .windows) {
         _ = SetConsoleCtrlHandler(consoleCtrl, .TRUE);
     } else {
         var act: std.posix.Sigaction = .{
@@ -73,7 +73,7 @@ test "handleStop: the first stop is latched on every attached group, on every ho
     defer group.detach();
     // The console handler and the signal handler both go through this.
     try std.testing.expectEqual(.handled, handleStop(.interrupt));
-    try std.testing.expect(group.pending.load(.seq_cst) == @as(u8, @intFromEnum(supervise.Stop.interrupt)) + 1);
+    try std.testing.expect(group.pending.load(.seq_cst) == @as(u8, @backingInt(supervise.Stop.interrupt)) + 1);
     // A repeat with no tree registered asks the caller to end the process.
     try std.testing.expectEqual(.exit, handleStop(.interrupt));
 }

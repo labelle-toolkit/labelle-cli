@@ -10,10 +10,7 @@ const std = @import("std");
 const maxrects = @import("maxrects.zig");
 const atlas_json = @import("atlas_json.zig");
 
-const c = @cImport({
-    @cInclude("stb_image.h");
-    @cInclude("stb_image_write.h");
-});
+const c = @import("../stb.zig");
 
 pub const Options = struct {
     /// Transparent gap reserved to the right/bottom of each sprite, px.
@@ -146,9 +143,9 @@ pub fn packDir(
     const png_bytes = try renderSheetPng(allocator, sprites.items, sheet.w, sheet.h);
     defer allocator.free(png_bytes);
 
-    const png_name = try std.fmt.allocPrint(allocator, "{s}.atlas.png", .{name});
+    const png_name = try allocator.print("{s}.atlas.png", .{name});
     defer allocator.free(png_name);
-    const json_name = try std.fmt.allocPrint(allocator, "{s}.atlas.json", .{name});
+    const json_name = try allocator.print("{s}.atlas.json", .{name});
     defer allocator.free(json_name);
 
     // Stable JSON frame order regardless of the size-sorted placement.
@@ -254,7 +251,7 @@ fn scanInto(
         const rel_key = if (rel.len == 0)
             try allocator.dupe(u8, entry.name)
         else
-            try std.fmt.allocPrint(allocator, "{s}/{s}", .{ rel, entry.name });
+            try allocator.print("{s}/{s}", .{ rel, entry.name });
         errdefer allocator.free(rel_key);
 
         if (entry.kind == .directory) {
@@ -783,7 +780,7 @@ pub const NonSquareSheets = struct {
         for (0..4) |i| {
             const png = try encodeSolidPng(allocator, 64, 8, .{ 255, 0, 0, 255 });
             defer allocator.free(png);
-            const name = try std.fmt.allocPrint(allocator, "strip{d}.png", .{i});
+            const name = try allocator.print("strip{d}.png", .{i});
             defer allocator.free(name);
             const path = try std.fs.path.join(allocator, &.{ work, name });
             defer allocator.free(path);
