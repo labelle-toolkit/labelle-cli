@@ -194,6 +194,7 @@ pub fn bundleStep(cx: *const Context) !u8 {
         const app_path = try bundle.createFromBuild(allocator, project_dir, target_dir, parsed, .{
             .output = parsed_args.bundle_output,
             .build_number = parsed_args.bundle_build_number,
+            .video_tools = parsed_args.bundle_video_tools,
         });
         defer allocator.free(app_path);
         // `createFromBuild` already printed the plain path. The paste-able

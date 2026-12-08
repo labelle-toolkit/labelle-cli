@@ -913,7 +913,7 @@ pub fn binName(allocator: std.mem.Allocator, exe_name: []const u8) ![]u8 {
 /// `exe_name` is single-quoted so a name with spaces or shell specials
 /// stays one word; `bundle_id` is `[A-Za-z0-9-.]` by construction
 /// (`deriveBundleId`) but is quoted the same way. Caller owns the slice.
-pub fn renderLauncher(allocator: std.mem.Allocator, exe_name: []const u8, bundle_id: []const u8) ![]u8 {
+pub fn renderLauncher(allocator: std.mem.Allocator, exe_name: []const u8, bundle_id: []const u8, has_video_tools: bool) ![]u8 {
     const bin = try binName(allocator, exe_name);
     defer allocator.free(bin);
     const bin_q = try shellSingleQuote(allocator, bin);
@@ -957,6 +957,14 @@ pub fn renderLauncher(allocator: std.mem.Allocator, exe_name: []const u8, bundle
         \\PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
         \\export PATH
         \\
+        \\
+    );
+    if (has_video_tools) try w.writeAll(
+        \\LABELLE_VIDEO_BIN_DIR="$here/labelle-video"
+        \\export LABELLE_VIDEO_BIN_DIR
+        \\# Older desktop backends still discover the executables on PATH.
+        \\PATH="$LABELLE_VIDEO_BIN_DIR:$PATH"
+        \\export PATH
         \\
     );
     try w.print("cd \"$here/../Resources\" && exec \"$here\"/{s} \"$@\"\n", .{bin_q});
@@ -1312,7 +1320,70 @@ pub const Overrides = struct {
     /// already validated by the parser. `null` = the derived rule on
     /// `.version` — see `resolveBuildVersion`.
     build_number: ?[]const u8 = null,
+    /// Directory with redistributable ffmpeg and ffprobe executables.
+    video_tools: ?[]const u8 = null,
 };
+
+const video_executables = [_][]const u8{ "ffmpeg", "ffprobe" };
+
+fn resolveVideoTools(
+    allocator: std.mem.Allocator,
+    project_dir: []const u8,
+    input: []const u8,
+    out_dir: []const u8,
+    bundle_name: []const u8,
+) ![:0]u8 {
+    const io = config.globalIo();
+    const cwd = std.Io.Dir.cwd();
+    const source = try std.fs.path.resolve(allocator, &.{ project_dir, input });
+    defer allocator.free(source);
+    const real = try cwd.realPathFileAlloc(io, source, allocator);
+    errdefer allocator.free(real);
+    const out_real = try cwd.realPathFileAlloc(io, out_dir, allocator);
+    defer allocator.free(out_real);
+    const bundle_path = try std.fs.path.join(allocator, &.{ out_real, bundle_name });
+    defer allocator.free(bundle_path);
+    if (pathIsWithin(real, bundle_path)) return error.VideoToolsInsideBundle;
+
+    var dir = try cwd.openDir(io, real, .{});
+    defer dir.close(io);
+    for (video_executables) |name| {
+        const info = try dir.statFile(io, name, .{ .follow_symlinks = false });
+        if (info.kind != .file or info.size == 0) return error.InvalidVideoExecutable;
+        try dir.access(io, name, .{ .execute = true });
+    }
+    return real;
+}
+
+fn stageVideoTools(allocator: std.mem.Allocator, source: []const u8, bundle_dir: []const u8) !void {
+    const io = config.globalIo();
+    const cwd = std.Io.Dir.cwd();
+    var dir = try cwd.openDir(io, source, .{});
+    defer dir.close(io);
+    const destination = try std.fs.path.join(allocator, &.{ bundle_dir, "Contents", "MacOS", "labelle-video" });
+    defer allocator.free(destination);
+    try cwd.createDirPath(io, destination);
+    var dest = try cwd.openDir(io, destination, .{});
+    defer dest.close(io);
+    for (video_executables) |name| try dir.copyFile(name, dest, name, io, .{});
+
+    var notices = dir.openDir(io, "notices", .{ .iterate = true, .follow_symlinks = false }) catch |err| switch (err) {
+        error.FileNotFound => return,
+        else => return err,
+    };
+    defer notices.close(io);
+    const resources = try std.fs.path.join(allocator, &.{ bundle_dir, "Contents", "Resources", "labelle-video-notices" });
+    defer allocator.free(resources);
+    try cwd.createDirPath(io, resources);
+    var notice_dest = try cwd.openDir(io, resources, .{});
+    defer notice_dest.close(io);
+    var entries = notices.iterate();
+    while (try entries.next(io)) |entry| {
+        if ((try notices.statFile(io, entry.name, .{ .follow_symlinks = false })).kind != .file)
+            return error.InvalidVideoNotice;
+        try notices.copyFile(entry.name, notice_dest, entry.name, io, .{});
+    }
+}
 
 /// Post-build entry point called from `pipeline.zig` once `zig build`
 /// has produced the desktop exe. Returns the caller-owned `.app` path.
@@ -1383,6 +1454,14 @@ pub fn createFromBuild(
     // Before anything is wiped: the assets copy must not overlap the
     // bundle in either direction (cli#364 staging, Codex on #366).
     try checkAssetsOverlap(allocator, project_dir, out_dir, dir_name);
+    const video_tools = if (overrides.video_tools) |source|
+        resolveVideoTools(allocator, project_dir, source, out_dir, dir_name) catch |err| {
+            std.debug.print("labelle bundle: invalid --video-tools directory '{s}': {s}\n", .{ source, @errorName(err) });
+            return err;
+        }
+    else
+        null;
+    defer if (video_tools) |source| allocator.free(source);
 
     // 4. Skeleton + exe. The plist is rendered knowing whether an icon
     //    will land; the .icns itself is built right after.
@@ -1400,7 +1479,7 @@ pub fn createFromBuild(
         .icon_file = if (has_icon) icon_file_key else null,
     });
     defer allocator.free(plist);
-    const launcher = try renderLauncher(allocator, exe_name, bundle_id);
+    const launcher = try renderLauncher(allocator, exe_name, bundle_id, video_tools != null);
     defer allocator.free(launcher);
     const bundle_dir = try layoutBundle(allocator, out_dir, dir_name, exe_src, exe_name, launcher, plist);
     errdefer allocator.free(bundle_dir);
@@ -1409,6 +1488,7 @@ pub fn createFromBuild(
     // its assets is the bug this fixes (cli#364). If anything below
     // fails, take the skeleton down with it.
     errdefer cwd.deleteTree(io, bundle_dir) catch {};
+    if (video_tools) |source| try stageVideoTools(allocator, source, bundle_dir);
 
     // 4b. Runtime-read project files (cli#364): `assets/` → Resources/,
     //     the tree the launcher makes cwd. Read the project's, not the
@@ -2092,7 +2172,7 @@ fn countEntries(path: []const u8) !usize {
 
 test "renderLauncher: cd into Resources, export LABELLE_DATA_DIR, exec <exe>-bin (cli#364)" {
     const a = testing.allocator;
-    const script = try renderLauncher(a, "my_game", "com.labelle.my-game");
+    const script = try renderLauncher(a, "my_game", "com.labelle.my-game", false);
     defer a.free(script);
     try testing.expectEqualStrings(
         \\#!/bin/sh
@@ -2129,13 +2209,56 @@ test "renderLauncher: cd into Resources, export LABELLE_DATA_DIR, exec <exe>-bin
     , script);
 }
 
+test "desktop video tools are copied with their notices and selected by the launcher" {
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
+    const a = testing.allocator;
+    const io = config.globalIo();
+    const cwd = std.Io.Dir.cwd();
+    const work = ".zig-cache/bundle-private-video";
+    try bundleFixture(a, work, "my_game");
+    defer cwd.deleteTree(io, work) catch {};
+    try cwd.createDirPath(io, work ++ "/input tools/notices");
+    for (video_executables) |name| {
+        const path = try std.fs.path.join(a, &.{ work, "input tools", name });
+        defer a.free(path);
+        try cwd.writeFile(io, .{ .sub_path = path, .data = "#!/bin/sh\nexit 0\n", .flags = .{ .permissions = .fromMode(0o755) } });
+    }
+    try cwd.writeFile(io, .{ .sub_path = work ++ "/input tools/notices/LICENSE", .data = "license" });
+
+    const cfg = project_config.ProjectConfig{ .name = "my_game", .title = "Game With Spaces" };
+    const bundle = try createFromBuild(a, work, work ++ "/target", cfg, .{
+        .output = "dist",
+        .video_tools = "input tools",
+    });
+    defer a.free(bundle);
+    const launcher_path = try std.fs.path.join(a, &.{ bundle, "Contents", "MacOS", "my_game" });
+    defer a.free(launcher_path);
+    const launcher = try cwd.readFileAlloc(io, launcher_path, a, .unlimited);
+    defer a.free(launcher);
+    try testing.expect(std.mem.indexOf(u8, launcher, "LABELLE_VIDEO_BIN_DIR=\"$here/labelle-video\"") != null);
+    for (video_executables) |name| {
+        const path = try std.fs.path.join(a, &.{ bundle, "Contents", "MacOS", "labelle-video", name });
+        defer a.free(path);
+        try cwd.access(io, path, .{ .execute = true });
+    }
+    const notice_path = try std.fs.path.join(a, &.{ bundle, "Contents", "Resources", "labelle-video-notices", "LICENSE" });
+    defer a.free(notice_path);
+    try testing.expect(util.fileExists(notice_path));
+
+    try testing.expectError(error.FileNotFound, createFromBuild(a, work, work ++ "/target", cfg, .{
+        .output = "dist",
+        .video_tools = "missing",
+    }));
+    try testing.expect(util.fileExists(launcher_path));
+}
+
 test "renderLauncher single-quotes an exe name with spaces or a quote so it stays one word" {
     const a = testing.allocator;
-    const spaced = try renderLauncher(a, "my game", "com.labelle.my-game");
+    const spaced = try renderLauncher(a, "my game", "com.labelle.my-game", false);
     defer a.free(spaced);
     try testing.expect(std.mem.indexOf(u8, spaced, "exec \"$here\"/'my game-bin' \"$@\"") != null);
 
-    const quoted = try renderLauncher(a, "it's", "com.labelle.its");
+    const quoted = try renderLauncher(a, "it's", "com.labelle.its", false);
     defer a.free(quoted);
     // `'\''` is the POSIX way to embed a single quote in a single-quoted word.
     try testing.expect(std.mem.indexOf(u8, quoted, "exec \"$here\"/'it'\\''s-bin' \"$@\"") != null);

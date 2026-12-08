@@ -289,6 +289,13 @@ gone):
   argument parser into the pipeline, right after the name is settled: off
   macOS it is still refused before any install or build, but only for the
   core target, and no hook can replace it because nobody may own `desktop`.
+  Add `--video-tools ./video-tools` to include redistributable macOS
+  `ffmpeg` and `ffprobe` executables. Relative paths are resolved from the
+  project directory. Supply executable files for the release architecture
+  that can run without libraries installed on the player's machine. Place
+  any accompanying notice or source archive files in `video-tools/notices/`.
+  The launcher selects the bundled tools through `LABELLE_VIDEO_BIN_DIR`.
+  This option applies to the core macOS packager.
 - A provider target must have a `replace` hook on `bundle`, otherwise
   `labelle: target '<t>' has no bundle replacement; package '<pkg>' must
   declare a `.when = .replace` hook on `bundle`` (`NoBundleReplacement`),

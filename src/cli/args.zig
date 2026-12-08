@@ -137,6 +137,7 @@ pub const ParsedArgs = struct {
     // Already validated by the parser; `null` = derived from `.version` —
     // see `bundle.resolveBuildVersion`.
     bundle_build_number: ?[]const u8 = null,
+    bundle_video_tools: ?[]const u8 = null,
 };
 
 /// Parsed `bundle` flags (cli#359). Returned by `parseBundleArgs`; `null`
@@ -146,6 +147,7 @@ pub const BundleArgs = struct {
     optimize: ?[]const u8 = null,
     output: ?[]const u8 = null,
     build_number: ?[]const u8 = null,
+    video_tools: ?[]const u8 = null,
     progress_mode: progress.Mode = .human,
     /// `--platform=<t>`: the target to bundle (RFC #406 phase 3b). `null`
     /// = the project's declared platform. A provider target is bundled by
@@ -246,6 +248,13 @@ pub fn parseBundleArgs(args: anytype) ?BundleArgs {
         switch (parseValueFlag(arg, args, "output", "--output ./dist", "bundle") orelse return null) {
             .value => |v| {
                 result.output = v;
+                continue;
+            },
+            .skip => {},
+        }
+        switch (parseValueFlag(arg, args, "video-tools", "--video-tools ./video-tools", "bundle") orelse return null) {
+            .value => |v| {
+                result.video_tools = v;
                 continue;
             },
             .skip => {},
