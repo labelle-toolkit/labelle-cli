@@ -211,6 +211,7 @@ pub fn main(proc_init: std.process.Init) !u8 {
             parsed_args.optimize_override = result.optimize;
             parsed_args.bundle_output = result.output;
             parsed_args.bundle_build_number = result.build_number;
+            parsed_args.bundle_video_tools = result.video_tools;
             parsed_args.progress_mode = result.progress_mode;
             parsed_args.platform_override = result.platform;
         } else if (std.mem.eql(u8, first, "run")) {

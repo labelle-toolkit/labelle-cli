@@ -320,6 +320,12 @@ pub fn run(allocator: std.mem.Allocator, parsed_args: ParsedArgs) !u8 {
         backend_label, target.name, @tagName(parsed.ecs), gui_label, parsed.width, parsed.height,
     });
 
+    if (parsed_args.bundle_video_tools != null and (target.provider != null or hook_plans.bundle.replace != null)) {
+        std.debug.print("labelle bundle: --video-tools requires the core macOS desktop packager\n", .{});
+        if (reporter) |r| r.finishFailed(1, "--video-tools requires the core macOS desktop packager");
+        return 1;
+    }
+
     // Scenes and prefabs are always embedded via @embedFile
     //
     // The effective optimize mode (`pipeline/optimize.zig`): an explicit
