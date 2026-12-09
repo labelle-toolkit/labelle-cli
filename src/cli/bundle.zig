@@ -960,7 +960,7 @@ pub fn renderLauncher(allocator: std.mem.Allocator, exe_name: []const u8, bundle
         \\
     );
     if (has_video_tools) try w.writeAll(
-        \\LABELLE_VIDEO_BIN_DIR="$here/labelle-video"
+        \\LABELLE_VIDEO_BIN_DIR="$here/../Helpers/labelle-video"
         \\export LABELLE_VIDEO_BIN_DIR
         \\# Older desktop backends still discover the executables on PATH.
         \\PATH="$LABELLE_VIDEO_BIN_DIR:$PATH"
@@ -1006,6 +1006,16 @@ pub const StageReport = struct {
 /// file is a broken game while a redundant one is disk — correctness
 /// beats size. A manifest-driven trim is a follow-up.
 pub fn stageAssets(allocator: std.mem.Allocator, project_dir: []const u8, bundle_dir: []const u8) !?StageReport {
+    return stageAssetsForBundle(allocator, project_dir, bundle_dir, bundle_dir, null);
+}
+
+fn stageAssetsForBundle(
+    allocator: std.mem.Allocator,
+    project_dir: []const u8,
+    bundle_dir: []const u8,
+    final_bundle: []const u8,
+    staging_root: ?[]const u8,
+) !?StageReport {
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
     const src = try std.fs.path.join(allocator, &.{ project_dir, assets_dir_name });
@@ -1017,17 +1027,20 @@ pub fn stageAssets(allocator: std.mem.Allocator, project_dir: []const u8, bundle
     // Canonical roots, computed once and threaded through the walk.
     const src_real = try cwd.realPathFileAlloc(io, src, allocator);
     defer allocator.free(src_real);
-    const out_dir = std.fs.path.dirname(bundle_dir) orelse ".";
+    const out_dir = std.fs.path.dirname(final_bundle) orelse ".";
     const out_real = try cwd.realPathFileAlloc(io, out_dir, allocator);
     defer allocator.free(out_real);
-    const bundle_real = try std.fs.path.join(allocator, &.{ out_real, std.fs.path.basename(bundle_dir) });
+    const bundle_real = try std.fs.path.join(allocator, &.{ out_real, std.fs.path.basename(final_bundle) });
     defer allocator.free(bundle_real);
+
+    const staging_real = if (staging_root) |root| try cwd.realPathFileAlloc(io, root, allocator) else null;
+    defer if (staging_real) |root| allocator.free(root);
 
     var ctx = StageCtx{
         .allocator = allocator,
         .io = io,
         .cwd = cwd,
-        .bundle_real = bundle_real,
+        .staging_root = staging_real,
         .forbidden_root = if (pathIsWithin(src_real, out_real)) bundle_real else out_real,
     };
     try copyTreeFollowingLinks(&ctx, src, src_real, dst, 0);
@@ -1040,8 +1053,8 @@ const StageCtx = struct {
     allocator: std.mem.Allocator,
     io: std.Io,
     cwd: std.Io.Dir,
-    /// Canonical `<out>/<Title>.app`. No directory below it is ever descended.
-    bundle_real: []const u8,
+    /// An in-progress replacement next to the final app.
+    staging_root: ?[]const u8,
     /// Canonical root no reached directory may lie in: `<out>`, or
     /// `bundle_real` when `<out>` is an ancestor of `assets/` itself.
     forbidden_root: []const u8,
@@ -1175,7 +1188,9 @@ fn copyTreeFollowingLinks(
                 // ordinary descent then arrives at `dist/`, which must not be
                 // staged either (Codex on #366). Cheap: real child dirs get
                 // their canonical path by a lexical join.
-                if (pathIsWithin(child_real, ctx.forbidden_root)) {
+                if (pathIsWithin(child_real, ctx.forbidden_root) or
+                    (ctx.staging_root != null and pathIsWithin(child_real, ctx.staging_root.?)))
+                {
                     std.debug.print("labelle bundle: skipping '{s}' ({s}): it lies in the bundle output, which cannot be an asset\n", .{ src_sub, child_real });
                     continue;
                 }
@@ -1326,6 +1341,29 @@ pub const Overrides = struct {
 
 const video_executables = [_][]const u8{ "ffmpeg", "ffprobe" };
 
+/// Check the spelling first, then compare directory identities if the output
+/// already exists. A case-insensitive volume may resolve two spellings to
+/// the same directory even when the canonical strings differ.
+fn pathInsideOutput(source: []const u8, output: []const u8) !bool {
+    if (pathIsWithin(source, output)) return true;
+    const io = config.globalIo();
+    const cwd = std.Io.Dir.cwd();
+    const dest = cwd.statFile(io, output, .{ .follow_symlinks = false }) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => return err,
+    };
+    if (dest.kind != .directory) return false;
+    var ancestor: ?[]const u8 = source;
+    while (ancestor) |path| : (ancestor = std.fs.path.dirname(path)) {
+        const st = try cwd.statFile(io, path, .{});
+        // inode alone is not globally unique across mounted filesystems.
+        if (st.kind == .directory and st.inode == dest.inode and
+            st.ctime.nanoseconds == dest.ctime.nanoseconds and st.mtime.nanoseconds == dest.mtime.nanoseconds)
+            return true;
+    }
+    return false;
+}
+
 fn resolveVideoTools(
     allocator: std.mem.Allocator,
     project_dir: []const u8,
@@ -1343,7 +1381,7 @@ fn resolveVideoTools(
     defer allocator.free(out_real);
     const bundle_path = try std.fs.path.join(allocator, &.{ out_real, bundle_name });
     defer allocator.free(bundle_path);
-    if (pathIsWithin(real, bundle_path)) return error.VideoToolsInsideBundle;
+    if (try pathInsideOutput(real, bundle_path)) return error.VideoToolsInsideBundle;
 
     var dir = try cwd.openDir(io, real, .{});
     defer dir.close(io);
@@ -1360,7 +1398,7 @@ fn stageVideoTools(allocator: std.mem.Allocator, source: []const u8, bundle_dir:
     const cwd = std.Io.Dir.cwd();
     var dir = try cwd.openDir(io, source, .{});
     defer dir.close(io);
-    const destination = try std.fs.path.join(allocator, &.{ bundle_dir, "Contents", "MacOS", "labelle-video" });
+    const destination = try std.fs.path.join(allocator, &.{ bundle_dir, "Contents", "Helpers", "labelle-video" });
     defer allocator.free(destination);
     try cwd.createDirPath(io, destination);
     var dest = try cwd.openDir(io, destination, .{});
@@ -1463,6 +1501,13 @@ pub fn createFromBuild(
         null;
     defer if (video_tools) |source| allocator.free(source);
 
+    const final_bundle = try std.fs.path.join(allocator, &.{ out_dir, dir_name });
+    errdefer allocator.free(final_bundle);
+    const staging_root = try makeBundleStagingDir(allocator, out_dir);
+    defer allocator.free(staging_root);
+    var keep_backup = false;
+    defer if (!keep_backup) cwd.deleteTree(io, staging_root) catch {};
+
     // 4. Skeleton + exe. The plist is rendered knowing whether an icon
     //    will land; the .icns itself is built right after.
     const bundle_id = try deriveBundleId(allocator, cfg.name);
@@ -1481,19 +1526,14 @@ pub fn createFromBuild(
     defer allocator.free(plist);
     const launcher = try renderLauncher(allocator, exe_name, bundle_id, video_tools != null);
     defer allocator.free(launcher);
-    const bundle_dir = try layoutBundle(allocator, out_dir, dir_name, exe_src, exe_name, launcher, plist);
-    errdefer allocator.free(bundle_dir);
-    // A bundle whose plist names an `.icns` that never landed shows the
-    // broken-document glyph — worse than no bundle, and one missing half
-    // its assets is the bug this fixes (cli#364). If anything below
-    // fails, take the skeleton down with it.
-    errdefer cwd.deleteTree(io, bundle_dir) catch {};
+    const bundle_dir = try layoutBundle(allocator, staging_root, dir_name, exe_src, exe_name, launcher, plist);
+    defer allocator.free(bundle_dir);
     if (video_tools) |source| try stageVideoTools(allocator, source, bundle_dir);
 
     // 4b. Runtime-read project files (cli#364): `assets/` → Resources/,
     //     the tree the launcher makes cwd. Read the project's, not the
     //     target dir's — there it is a symlink back into the project.
-    if (try stageAssets(allocator, project_dir, bundle_dir)) |staged| {
+    if (try stageAssetsForBundle(allocator, project_dir, bundle_dir, final_bundle, staging_root)) |staged| {
         std.debug.print("labelle: staged {s}/ into Contents/Resources ({d} files, {d} KiB)\n", .{ assets_dir_name, staged.files, staged.bytes / 1024 });
     } else {
         std.debug.print("labelle: project has no {s}/ — nothing to stage into Contents/Resources\n", .{assets_dir_name});
@@ -1513,8 +1553,60 @@ pub fn createFromBuild(
         try buildIcns(allocator, iconset_dir, icns_path);
     }
 
-    std.debug.print("labelle: bundle ready: {s}\n", .{bundle_dir});
-    return bundle_dir;
+    try publishStagedBundle(allocator, bundle_dir, final_bundle, staging_root, &keep_backup);
+    std.debug.print("labelle: bundle ready: {s}\n", .{final_bundle});
+    return final_bundle;
+}
+
+/// Stage on the destination volume so publishing never needs a cross-device copy.
+fn makeBundleStagingDir(allocator: std.mem.Allocator, out_dir: []const u8) ![]u8 {
+    const io = config.globalIo();
+    const cwd = std.Io.Dir.cwd();
+    var prng = std.Random.DefaultPrng.init(@intFromPtr(&out_dir) ^ std.hash.Wyhash.hash(0, out_dir));
+    for (0..8) |_| {
+        const name = try allocator.print(".labelle-bundle-{x}", .{prng.random().int(u64)});
+        defer allocator.free(name);
+        const path = try std.fs.path.join(allocator, &.{ out_dir, name });
+        errdefer allocator.free(path);
+        cwd.createDir(io, path, .default_dir) catch |err| switch (err) {
+            error.PathAlreadyExists => {
+                allocator.free(path);
+                continue;
+            },
+            else => return err,
+        };
+        return path;
+    }
+    return error.BundleStagingCollision;
+}
+
+/// Do not touch a working app until the replacement is completely staged.
+fn publishStagedBundle(
+    allocator: std.mem.Allocator,
+    staged: []const u8,
+    final: []const u8,
+    staging_root: []const u8,
+    keep_backup: *bool,
+) !void {
+    const io = config.globalIo();
+    const cwd = std.Io.Dir.cwd();
+    const backup = try std.fs.path.join(allocator, &.{ staging_root, "previous" });
+    defer allocator.free(backup);
+
+    const had_previous = blk: {
+        cwd.rename(final, cwd, backup, io) catch |err| switch (err) {
+            error.FileNotFound => break :blk false,
+            else => return err,
+        };
+        break :blk true;
+    };
+    cwd.renamePreserve(staged, cwd, final, io) catch |err| {
+        if (had_previous) cwd.renamePreserve(backup, cwd, final, io) catch |restore_err| {
+            keep_backup.* = true;
+            std.debug.print("labelle: could not restore previous bundle: {s}; kept at '{s}'\n", .{ @errorName(restore_err), backup });
+        };
+        return err;
+    };
 }
 
 // ── Tests ──────────────────────────────────────────────────────────
@@ -2235,9 +2327,9 @@ test "desktop video tools are copied with their notices and selected by the laun
     defer a.free(launcher_path);
     const launcher = try cwd.readFileAlloc(io, launcher_path, a, .unlimited);
     defer a.free(launcher);
-    try testing.expect(std.mem.indexOf(u8, launcher, "LABELLE_VIDEO_BIN_DIR=\"$here/labelle-video\"") != null);
+    try testing.expect(std.mem.indexOf(u8, launcher, "LABELLE_VIDEO_BIN_DIR=\"$here/../Helpers/labelle-video\"") != null);
     for (video_executables) |name| {
-        const path = try std.fs.path.join(a, &.{ bundle, "Contents", "MacOS", "labelle-video", name });
+        const path = try std.fs.path.join(a, &.{ bundle, "Contents", "Helpers", "labelle-video", name });
         defer a.free(path);
         try cwd.access(io, path, .{ .execute = true });
     }
@@ -2250,6 +2342,93 @@ test "desktop video tools are copied with their notices and selected by the laun
         .video_tools = "missing",
     }));
     try testing.expect(util.fileExists(launcher_path));
+}
+
+test "failed publication restores the previous app" {
+    const a = testing.allocator;
+    const io = config.globalIo();
+    const cwd = std.Io.Dir.cwd();
+    const work = ".zig-cache/bundle-publish-rollback";
+    try bundleFixture(a, work, "my_game");
+    defer cwd.deleteTree(io, work) catch {};
+    const final = work ++ "/Previous.app";
+    try cwd.createDirPath(io, final);
+    try cwd.writeFile(io, .{ .sub_path = final ++ "/old-release", .data = "keep" });
+    const staging = try makeBundleStagingDir(a, work);
+    defer a.free(staging);
+    var keep_backup = false;
+    try testing.expectError(error.FileNotFound, publishStagedBundle(a, work ++ "/missing.app", final, staging, &keep_backup));
+    try testing.expect(!keep_backup);
+    const contents = try cwd.readFileAlloc(io, final ++ "/old-release", a, .limited(32));
+    defer a.free(contents);
+    try testing.expectEqualStrings("keep", contents);
+}
+
+test "video tools do not collide with a launcher named labelle-video" {
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
+    const a = testing.allocator;
+    const io = config.globalIo();
+    const cwd = std.Io.Dir.cwd();
+    const work = ".zig-cache/bundle-private-video-launcher-name";
+    try bundleFixture(a, work, "labelle-video");
+    defer cwd.deleteTree(io, work) catch {};
+    try makeVideoTestTools(work ++ "/tools");
+
+    const cfg = project_config.ProjectConfig{ .name = "labelle-video", .title = "Launch Test" };
+    const bundle = try createFromBuild(a, work, work ++ "/target", cfg, .{ .output = "dist", .video_tools = "tools" });
+    defer a.free(bundle);
+    try cwd.access(io, work ++ "/dist/Launch Test.app/Contents/MacOS/labelle-video", .{ .execute = true });
+    try cwd.access(io, work ++ "/dist/Launch Test.app/Contents/Helpers/labelle-video/ffprobe", .{ .execute = true });
+}
+
+test "invalid video notices leave the previous bundle untouched" {
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
+    const a = testing.allocator;
+    const io = config.globalIo();
+    const cwd = std.Io.Dir.cwd();
+    const work = ".zig-cache/bundle-private-video-preserve";
+    try bundleFixture(a, work, "my_game");
+    defer cwd.deleteTree(io, work) catch {};
+    try makeVideoTestTools(work ++ "/tools");
+    try cwd.createDirPath(io, work ++ "/tools/notices/nested");
+    const cfg = project_config.ProjectConfig{ .name = "my_game", .title = "Preserve Test" };
+    const previous = try createFromBuild(a, work, work ++ "/target", cfg, .{ .output = "dist" });
+    defer a.free(previous);
+    const sentinel = work ++ "/dist/Preserve Test.app/old-release";
+    try cwd.writeFile(io, .{ .sub_path = sentinel, .data = "keep" });
+    try testing.expectError(error.InvalidVideoNotice, createFromBuild(a, work, work ++ "/target", cfg, .{ .output = "dist", .video_tools = "tools" }));
+    const contents = try cwd.readFileAlloc(io, sentinel, a, .limited(32));
+    defer a.free(contents);
+    try testing.expectEqualStrings("keep", contents);
+}
+
+test "video tools cannot come from an existing destination, including case aliases" {
+    const a = testing.allocator;
+    const io = config.globalIo();
+    const cwd = std.Io.Dir.cwd();
+    const work = ".zig-cache/bundle-private-video-output-alias";
+    try bundleFixture(a, work, "my_game");
+    defer cwd.deleteTree(io, work) catch {};
+    const tools_path = work ++ "/dist/Existing.app/tools";
+    try cwd.createDirPath(io, tools_path);
+    const source = try cwd.realPathFileAlloc(io, tools_path, a);
+    defer a.free(source);
+    try testing.expect(try pathInsideOutput(source, work ++ "/dist/Existing.app"));
+    try testing.expect(!try pathInsideOutput(source, work ++ "/dist/NotPresent.app"));
+    if (util.dirExists(work ++ "/dist/existing.app"))
+        try testing.expect(try pathInsideOutput(source, work ++ "/dist/existing.app"));
+}
+
+fn makeVideoTestTools(path: []const u8) !void {
+    const a = testing.allocator;
+    const io = config.globalIo();
+    const cwd = std.Io.Dir.cwd();
+    try cwd.createDirPath(io, path);
+    for (video_executables) |tool| {
+        const file = try std.fs.path.join(a, &.{ path, tool });
+        defer a.free(file);
+        try cwd.writeFile(io, .{ .sub_path = file, .data = "#!/bin/sh\nexit 0\n", .flags = .{ .permissions = .fromMode(0o755) } });
+    }
 }
 
 test "renderLauncher single-quotes an exe name with spaces or a quote so it stays one word" {
