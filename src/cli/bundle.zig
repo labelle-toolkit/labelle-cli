@@ -1036,11 +1036,26 @@ fn stageAssetsForBundle(
     const staging_real = if (staging_root) |root| try cwd.realPathFileAlloc(io, root, allocator) else null;
     defer if (staging_real) |root| allocator.free(root);
 
+    // The previous app stays in place while we stage its replacement. Resolve
+    // it too: assets may reach its target through a symlink even when that
+    // target lives outside the lexical output path.
+    const previous_real = if (staging_root != null)
+        cwd.realPathFileAlloc(io, final_bundle, allocator) catch |err| switch (err) {
+            error.FileNotFound, error.NotDir => null,
+            else => return err,
+        }
+    else
+        null;
+    defer if (previous_real) |root| allocator.free(root);
+
     var ctx = StageCtx{
         .allocator = allocator,
         .io = io,
         .cwd = cwd,
         .staging_root = staging_real,
+        // An output symlink to the project or assets root is replaced as a
+        // link, not as a tree. Do not exclude the project's assets in that case.
+        .previous_root = if (previous_real) |root| if (pathIsWithin(src_real, root)) null else root else null,
         .forbidden_root = if (pathIsWithin(src_real, out_real)) bundle_real else out_real,
     };
     try copyTreeFollowingLinks(&ctx, src, src_real, dst, 0);
@@ -1055,6 +1070,8 @@ const StageCtx = struct {
     cwd: std.Io.Dir,
     /// An in-progress replacement next to the final app.
     staging_root: ?[]const u8,
+    /// Canonical target of the previous app, if it still exists.
+    previous_root: ?[]const u8,
     /// Canonical root no reached directory may lie in: `<out>`, or
     /// `bundle_real` when `<out>` is an ancestor of `assets/` itself.
     forbidden_root: []const u8,
@@ -1189,7 +1206,8 @@ fn copyTreeFollowingLinks(
                 // staged either (Codex on #366). Cheap: real child dirs get
                 // their canonical path by a lexical join.
                 if (pathIsWithin(child_real, ctx.forbidden_root) or
-                    (ctx.staging_root != null and pathIsWithin(child_real, ctx.staging_root.?)))
+                    (ctx.staging_root != null and pathIsWithin(child_real, ctx.staging_root.?)) or
+                    (ctx.previous_root != null and pathIsWithin(child_real, ctx.previous_root.?)))
                 {
                     std.debug.print("labelle bundle: skipping '{s}' ({s}): it lies in the bundle output, which cannot be an asset\n", .{ src_sub, child_real });
                     continue;
@@ -2754,6 +2772,31 @@ test "stageAssets skips <out> reached by ordinary descent through a link to an A
     const staged_dist = try std.fs.path.join(a, &.{ bundle, "Contents", "Resources", "assets", "shared", "dist" });
     defer a.free(staged_dist);
     try testing.expect(!util.dirExists(staged_dist));
+}
+
+test "staging excludes an existing app reached via symlink, but keeps sibling assets" {
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
+    const a = testing.allocator;
+    const io = config.globalIo();
+    const cwd = std.Io.Dir.cwd();
+    const work = ".zig-cache/bundle-previous-symlink";
+    try bundleFixture(a, work, "my_game");
+    defer cwd.deleteTree(io, work) catch {};
+    try cwd.createDirPath(io, work ++ "/releases/Old.app");
+    try cwd.writeFile(io, .{ .sub_path = work ++ "/releases/Old.app/previous-only", .data = "old release" });
+    try cwd.createDirPath(io, work ++ "/shared");
+    try cwd.writeFile(io, .{ .sub_path = work ++ "/shared/legitimate", .data = "asset" });
+    try cwd.createDirPath(io, work ++ "/assets");
+    try cwd.symLink(io, "releases/Old.app", work ++ "/Game.app", .{ .is_directory = true });
+    try cwd.symLink(io, "../Game.app", work ++ "/assets/previous", .{ .is_directory = true });
+    try cwd.symLink(io, "../shared", work ++ "/assets/shared", .{ .is_directory = true });
+
+    const cfg = project_config.ProjectConfig{ .name = "my_game", .title = "Game" };
+    const bundle = try createFromBuild(a, work, work ++ "/target", cfg, .{ .output = "." });
+    defer a.free(bundle);
+    try testing.expect(!util.dirExists(work ++ "/Game.app/Contents/Resources/assets/previous"));
+    try testing.expect(util.fileExists(work ++ "/Game.app/Contents/Resources/assets/shared/legitimate"));
+    try testing.expect(util.fileExists(work ++ "/releases/Old.app/previous-only"));
 }
 
 test "createFromBuild skips a directory link that resolves into <out> and still replaces the stale bundle (#366)" {
