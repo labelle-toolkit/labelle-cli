@@ -1,7 +1,7 @@
 .{
     .fingerprint = 0xa3d95bf7b905a401,
     .name = .labelle_cli,
-    .version = "5.0.0",
+    .version = "5.1.0",
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
         // Issue #217: labelle-cli is a thin driver over the standalone
