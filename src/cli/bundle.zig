@@ -1048,14 +1048,25 @@ fn stageAssetsForBundle(
         null;
     defer if (previous_real) |root| allocator.free(root);
 
+    const previous_root: ?[]const u8 = if (previous_real) |root| blk: {
+        // Do not hide the source tree if the output points at one of its
+        // ancestors. Likewise, a symlink directly into assets is replaced as
+        // a link, not as a directory: its target is still a source asset.
+        // Keep excluding real old bundles, even inside the assets tree.
+        if (pathIsWithin(src_real, root)) break :blk null;
+        if (pathIsWithin(root, src_real)) {
+            const entry = try cwd.statFile(io, final_bundle, .{ .follow_symlinks = false });
+            if (entry.kind == .sym_link) break :blk null;
+        }
+        break :blk root;
+    } else null;
+
     var ctx = StageCtx{
         .allocator = allocator,
         .io = io,
         .cwd = cwd,
         .staging_root = staging_real,
-        // An output symlink to the project or assets root is replaced as a
-        // link, not as a tree. Do not exclude the project's assets in that case.
-        .previous_root = if (previous_real) |root| if (pathIsWithin(src_real, root)) null else root else null,
+        .previous_root = previous_root,
         .forbidden_root = if (pathIsWithin(src_real, out_real)) bundle_real else out_real,
     };
     try copyTreeFollowingLinks(&ctx, src, src_real, dst, 0);
@@ -2797,6 +2808,31 @@ test "staging excludes an existing app reached via symlink, but keeps sibling as
     try testing.expect(!util.dirExists(work ++ "/Game.app/Contents/Resources/assets/previous"));
     try testing.expect(util.fileExists(work ++ "/Game.app/Contents/Resources/assets/shared/legitimate"));
     try testing.expect(util.fileExists(work ++ "/releases/Old.app/previous-only"));
+}
+
+test "an app symlink into assets is replaced without dropping its target from the bundle" {
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
+    const a = testing.allocator;
+    const io = config.globalIo();
+    const cwd = std.Io.Dir.cwd();
+    const work = ".zig-cache/bundle-output-link-to-source";
+    try bundleFixture(a, work, "my_game");
+    defer cwd.deleteTree(io, work) catch {};
+    try cwd.createDirPath(io, work ++ "/assets/video");
+    try cwd.writeFile(io, .{ .sub_path = work ++ "/assets/video/intro.mp4", .data = "intro asset" });
+    try cwd.symLink(io, "assets/video", work ++ "/Game.app", .{ .is_directory = true });
+
+    const cfg = project_config.ProjectConfig{ .name = "my_game", .title = "Game" };
+    const bundle = try createFromBuild(a, work, work ++ "/target", cfg, .{ .output = "." });
+    defer a.free(bundle);
+    const app = try cwd.statFile(io, bundle, .{ .follow_symlinks = false });
+    try testing.expectEqual(std.Io.File.Kind.directory, app.kind);
+    const source = try cwd.readFileAlloc(io, work ++ "/assets/video/intro.mp4", a, .unlimited);
+    defer a.free(source);
+    const staged = try cwd.readFileAlloc(io, work ++ "/Game.app/Contents/Resources/assets/video/intro.mp4", a, .unlimited);
+    defer a.free(staged);
+    try testing.expectEqualStrings("intro asset", source);
+    try testing.expectEqualStrings(source, staged);
 }
 
 test "createFromBuild skips a directory link that resolves into <out> and still replaces the stale bundle (#366)" {
