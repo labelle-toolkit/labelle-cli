@@ -45,7 +45,6 @@ test "watched rebuild gates the shader override after the before-generate hooks 
         .asm_bin = .{ .path = asm_path },
         .project_dir = project,
         .platform_tag = "probe-target",
-        .output_dir = project,
         .target_dir = project,
         .zig_args = &.{},
         .zig_env = null,
@@ -170,7 +169,6 @@ test "watched rebuild runs the generate and build hook phases in order" {
         .asm_bin = .{ .path = asm_path },
         .project_dir = project,
         .platform_tag = "probe-target",
-        .output_dir = project,
         .target_dir = project,
         .zig_args = &.{ "/nonexistent/zig-probe", "build" },
         .zig_env = null,
@@ -202,8 +200,8 @@ test "watched rebuild runs the generate and build hook phases in order" {
     try std.testing.expectError(error.GenerateFailed, ctx.rebuildStaged());
     try Spy.expectCalls(&.{.{ .step = .generate, .phase = .before, .id = "gen-pre", .out = "/gen-out" }});
 
-    // A `replace` on generate stands in for the core generate (and its
-    // fingerprint pass), so the rebuild reaches the build phases; the
+    // A `replace` on generate stands in for the core generate, so the
+    // rebuild reaches the build phases; the
     // core build then fails to spawn, so `after build` never runs.
     ctx.generate_plan.replace = Fixture.planned("gen-swap", .generate, .replace);
     Spy.reset();
@@ -335,7 +333,6 @@ test "watched rebuild replans the hook phases on every rebuild" {
         .asm_bin = .{ .path = asm_path },
         .project_dir = project,
         .platform_tag = "probe-target",
-        .output_dir = project,
         .target_dir = project,
         .zig_args = &.{ "/nonexistent/zig-probe", "build" },
         .zig_env = null,
@@ -466,7 +463,6 @@ test "watched rebuild keeps the last good hook environment unless the whole rebu
         .asm_bin = .{ .path = "" },
         .project_dir = project,
         .platform_tag = "probe-target",
-        .output_dir = project,
         .target_dir = project,
         .zig_args = &.{},
         .zig_env = null,
@@ -553,7 +549,6 @@ test "a rebuild's environment changes never reach the session's copy" {
         .asm_bin = .{ .path = "" },
         .project_dir = project,
         .platform_tag = "probe-target",
-        .output_dir = project,
         .target_dir = project,
         .zig_args = &.{},
         .zig_env = null,
@@ -625,7 +620,6 @@ test "a rebuild that contributes a different environment than the launch one pub
         .asm_bin = .{ .path = "" },
         .project_dir = project,
         .platform_tag = "probe-target",
-        .output_dir = project,
         .target_dir = project,
         .zig_args = &.{},
         .zig_env = null,

@@ -322,9 +322,9 @@ test "coreGenerateGate: describe refuses an unsupported pair" {
 ///   environment contribution (contract §2 `env_file`); it does pass the
 ///   effective optimize mode through as `-Doptimize`, so a target default
 ///   is honoured there. Only a command that reaches that container build
-///   refuses: `labelle generate --docker` stops after generation, and its
-///   one zig invocation (the host-side fingerprint pass of `tests/`) does
-///   receive the contributions; and when the target owner replaces `build`,
+///   refuses: `labelle generate --docker` stops after generation, which
+///   runs on the host (the assembler and the hooks receive the
+///   contributions) and invokes no zig; and when the target owner replaces `build`,
 ///   its hook stands in for the container build and gets the
 ///   contributions like every hook.
 /// (The legacy platform subcommand's own build, refused for both the
@@ -368,7 +368,7 @@ test "providerBypass: a path that cannot carry a provider's input refuses instea
     try std.testing.expectEqual(Bypass.docker_env, providerBypass(.run, true, true, false).?);
     try std.testing.expectEqual(Bypass.docker_env, providerBypass(.bundle_cmd, true, true, false).?);
     // `labelle generate --docker` never reaches the container build: its
-    // fingerprint pass runs on the host with the contributions.
+    // generation runs on the host with the contributions.
     try std.testing.expect(providerBypass(.generate, true, true, false) == null);
     // A `replace build` hook stands in for the container build and gets the
     // contributions like every hook: nothing is bypassed.

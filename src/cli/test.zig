@@ -427,7 +427,7 @@ fn pathExists(path: []const u8) bool {
 }
 
 /// `labelle generate` for `project_dir`, through the same pipeline the
-/// command itself uses — assembler resolution, staging, fingerprints — so a
+/// command itself uses — assembler resolution, staging, hooks — so a
 /// refreshed tree is exactly what `labelle generate && labelle test` gave.
 fn refreshGeneratedSources(allocator: std.mem.Allocator, project_dir: []const u8) !void {
     std.debug.print("  refreshing generated sources (labelle generate)\n", .{});

@@ -7,7 +7,6 @@ const zig_toolchain = @import("zig_toolchain.zig");
 const zig_cache = @import("zig_cache.zig");
 const progress = @import("progress.zig");
 const zig_progress = @import("zig_progress.zig");
-const provider_env = @import("provider_env.zig");
 const is_windows = builtin.target.os.tag == .windows;
 
 /// Resolve the managed `zig` binary for `project_dir` (labelle-cli#279).
@@ -723,114 +722,6 @@ fn taskkillTree(allocator: std.mem.Allocator, pid: std.os.windows.DWORD) void {
         return;
     };
     _ = kill_child.wait(io) catch {};
-}
-
-/// Iterate over every immediate subdir of `.labelle/` that contains a
-/// `build.zig.zon` and patch its fingerprint. The assembler emits one
-/// dir per target (e.g. `<backend>_desktop/`, plus `tests/` from 0.14.0),
-/// and each generated zon ships a placeholder fingerprint that needs
-/// replacing with the value Zig computes from the dir's actual path.
-///
-/// `contributed` is the environment the provider hooks of this build have
-/// contributed so far (contract §2): the `--list-steps` probe evaluates the
-/// generated build graph's configuration, so a toolchain a `before
-/// generate` hook provisioned must be visible to it, not only to the compile.
-pub fn fixFingerprints(allocator: std.mem.Allocator, project_dir: []const u8, output_dir: []const u8, contributed: ?*const provider_env.Accumulator) !void {
-    const io = config.globalIo();
-    var dir = std.Io.Dir.cwd().openDir(io, output_dir, .{ .iterate = true }) catch |err| switch (err) {
-        error.FileNotFound => return,
-        else => return err,
-    };
-    defer dir.close(io);
-
-    var iter = dir.iterate();
-    while (try iter.next(io)) |entry| {
-        if (entry.kind != .directory) continue;
-        const sub_path = try std.fs.path.join(allocator, &.{ output_dir, entry.name });
-        defer allocator.free(sub_path);
-        const zon_path = try std.fs.path.join(allocator, &.{ sub_path, "build.zig.zon" });
-        defer allocator.free(zon_path);
-        std.Io.Dir.cwd().access(io, zon_path, .{}) catch continue;
-        try fixFingerprint(allocator, project_dir, sub_path, contributed);
-    }
-}
-
-/// Run `zig build` in output_dir, parse the fingerprint error, and patch build.zig.zon.
-pub fn fixFingerprint(allocator: std.mem.Allocator, project_dir: []const u8, output_dir: []const u8, contributed: ?*const provider_env.Accumulator) !void {
-    const io = config.globalIo();
-    const zon_path = try std.fs.path.join(allocator, &.{ output_dir, "build.zig.zon" });
-    defer allocator.free(zon_path);
-
-    const zig_exe = try resolveZigExe(allocator, project_dir);
-    defer allocator.free(zig_exe);
-    // Give the fingerprint build the same ZIG_*_CACHE_DIR wiring as every
-    // other managed spawn, so its compiler cache lands in user-writable space.
-    var zig_env = try buildZigEnv(allocator, &.{});
-    defer zig_env.deinit();
-    if (contributed) |env| try env.apply(&zig_env);
-    // `--list-steps`: the probe only exists to trigger the manifest
-    // fingerprint validation (which happens during configuration, before
-    // any step runs) and read the `use this value:` hint. A bare `zig
-    // build` here did the project's ENTIRE first compile captured and
-    // silent whenever the generated zon already carried a correct
-    // fingerprint — swallowing the real build into this probe (~0.15s vs
-    // minutes; found while wiring the cli#284 progress feed, which showed
-    // the cold compile landing inside the "generate" phase).
-    // Checked against Zig 0.17.1, where `zig build` moved into the build
-    // system and build.zig runs in a separate configurer: the manifest is
-    // still validated before configuration, the message still reads
-    // `invalid fingerprint: 0x…; if this is a new or forked package, use
-    // this value: 0x…` on stderr (now with a cwd-relative `build.zig.zon`
-    // path instead of an absolute one), and the exit status is still 1.
-    // A manifest with NO fingerprint reports `suggested value: 0x…`
-    // instead, in 0.16 and 0.17 alike; this probe does not handle that
-    // case (the assembler always emits one).
-    // The target owner's `build_options` (wire 1.6.0+) reach the probe too:
-    // it configures the generated build, as the compile will.
-    var args_arena = std.heap.ArenaAllocator.init(allocator);
-    defer args_arena.deinit();
-    const probe_args: []const []const u8 = &.{ zig_exe, "build", "--list-steps" };
-    var diag: provider_env.Diagnostic = .{};
-    const args = if (contributed) |env| env.zigArgs(args_arena.allocator(), probe_args, &diag) catch |err| {
-        if (err == error.BuildOptionConflict) std.debug.print("labelle: {s}\n", .{diag.message});
-        return err;
-    } else probe_args;
-    const result = try runZigWithEnv(allocator, output_dir, args, &zig_env);
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    const marker = "use this value: ";
-    if (std.mem.indexOf(u8, result.stderr, marker)) |idx| {
-        const start = idx + marker.len;
-        var end = start;
-        while (end < result.stderr.len and result.stderr[end] != '\n' and result.stderr[end] != ';') {
-            end += 1;
-        }
-        const suggested = result.stderr[start..end];
-
-        const zon_content = try std.Io.Dir.cwd().readFileAlloc(io, zon_path, allocator, .limited(1024 * 1024));
-        defer allocator.free(zon_content);
-
-        const fp_marker = ".fingerprint = ";
-        if (std.mem.indexOf(u8, zon_content, fp_marker)) |fp_idx| {
-            const val_start = fp_idx + fp_marker.len;
-            var val_end = val_start;
-            while (val_end < zon_content.len and zon_content[val_end] != ',') {
-                val_end += 1;
-            }
-
-            var new_content: std.ArrayList(u8) = .empty;
-            defer new_content.deinit(allocator);
-            try new_content.appendSlice(allocator, zon_content[0..val_start]);
-            try new_content.appendSlice(allocator, suggested);
-            try new_content.appendSlice(allocator, zon_content[val_end..]);
-
-            try std.Io.Dir.cwd().writeFile(io, .{
-                .sub_path = zon_path,
-                .data = new_content.items,
-            });
-        }
-    }
 }
 
 // --- Tests ---

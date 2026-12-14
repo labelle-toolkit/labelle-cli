@@ -36,8 +36,8 @@ exe_suffix = ".exe" if os.name == "nt" else ""
 
 # The fake assembler answers the protocol probe, `install` and `generate`;
 # `generate` writes `.labelle/<backend>_desktop/{build.zig,main.zig,data.txt}`
-# — a host executable named after the project, with no build.zig.zon so the
-# fingerprint pass skips it. The build also INSTALLS `data.txt` to
+# — a host executable named after the project, with no build.zig.zon unless
+# FAKE_WITH_ZON=1 (below). The build also INSTALLS `data.txt` to
 # `zig-out/bin/data.txt` and the game prints that file at launch, so a
 # post-build hook's edit to it is observable from the launched game — and a
 # redundant later build would visibly revert it. FAKE_MAIN_BROKEN=1 makes the
@@ -47,8 +47,9 @@ exe_suffix = ".exe" if os.name == "nt" else ""
 # populates the package cache from
 # FAKE_INSTALL_PLUGIN="<src>|<dest>" when set (a remote package landing in
 # the ordinary cache), and only prints otherwise. FAKE_WITH_ZON=1 adds a
-# `build.zig.zon` with a valid fingerprint, so the CLI's generation-time
-# fingerprint pass configures the build; PROBE_CONFIGURE_LOG=1 in a zig
+# `build.zig.zon` with a valid fingerprint, as the real assembler emits one:
+# the CLI runs no `zig build` over it at generation (cli#507), so only the
+# compile configures the build; PROBE_CONFIGURE_LOG=1 in a zig
 # invocation's environment makes the build's configure step append
 # `<optimize>|<PROBE_TOOLCHAIN or ->|<first PATH entry>|<-Dprobe_opt or ->` to
 # `<target>/configure.log`, one line per zig invocation that configured it.
@@ -109,9 +110,8 @@ elif argv and argv[0] == "generate":
         '}\\n')
     if os.environ.get("FAKE_WITH_ZON") == "1":
         # A manifest with a VALID fingerprint for the name `game` (the CRC32
-        # of the name in the high half), so the CLI's fingerprint pass
-        # (`zig build --list-steps`) configures this build instead of
-        # stopping at the manifest check.
+        # of the name in the high half), as the real assembler emits one: the
+        # compile configures this build without any CLI-side patch.
         fingerprint = (zlib.crc32(b"game") << 32) | 0x1234ABCD
         (target / "build.zig.zon").write_text(
             '.{ .name = .game, .version = "0.0.0", .fingerprint = 0x%x, .paths = .{""} }\\n' % fingerprint)
@@ -816,9 +816,7 @@ with tempfile.TemporaryDirectory(prefix="labelle-hooks-") as temp:
     # ── contract 1.3.0: environment contributions (env_file) ──────────────
     # fixture-a's `tc` hook runs `before generate` and, through the env_file
     # its context names, contributes PROBE_TOOLCHAIN plus a PATH entry. The
-    # contribution must reach the generation-time fingerprint pass (`zig
-    # build --list-steps`, which configures the generated build and so is
-    # the first toolchain consumer), the compile and every later hook — and
+    # contribution must reach the compile and every later hook — and
     # never a provider tool's own build: the fixture's build.zig panics when
     # it sees PROBE_TOOLCHAIN, so every hook below running at all proves it.
     toolbin = base / "probe-toolchain-bin"
@@ -842,17 +840,14 @@ with tempfile.TemporaryDirectory(prefix="labelle-hooks-") as temp:
     def by_id(step_dir):
         return {e["invocation"]["id"]: e for e in log(step_dir)}
 
-    # The control: with nothing contributed the fingerprint pass configures
-    # the build with the variable unset, so every value below is the hook's.
-    reset()
-    run("generate", extra_env=probe_env)
-    assert [c[:2] for c in configured()] == [["Debug", "-"]], configured()
-    # `labelle generate`: the fingerprint pass is its only zig invocation.
+    # `labelle generate` runs no `zig build` of the generated tree (cli#507):
+    # the assembler's zon fingerprint is valid as written, so nothing
+    # configures the build and the zon is left byte-for-byte as generated.
     reset()
     generated = run("generate", extra_env=contributing)
-    lines = configured()
-    assert [c[:2] for c in lines] == [["Debug", "from-tc"]], lines
-    assert same_dir(lines[0][2], toolbin), lines
+    assert configured() == [], configured()
+    zon = (target_dir / "build.zig.zon").read_text()
+    assert zon == '.{ .name = .game, .version = "0.0.0", .fingerprint = 0x%x, .paths = .{""} }\n' % ((zlib.crc32(b"game") << 32) | 0x1234ABCD), zon
     assert generated.stderr.index("hook 'fixture-a/tc'") < generated.stderr.index("FIXTURE_GENERATE"), generated.stderr
     gen_hooks = by_id(target_dir)
     assert gen_hooks["tc"]["probe_toolchain"] is None, gen_hooks["tc"]  # ran before its own contribution
@@ -867,11 +862,16 @@ with tempfile.TemporaryDirectory(prefix="labelle-hooks-") as temp:
     local_cache = Path(gen_hooks["tc"]["context"]["cache_dir"])
     assert local_cache.is_dir() and local_cache.parent == (home / "providers" / "local").resolve(), local_cache
     assert local_cache.name.startswith("fixture-a-"), local_cache
-    # `labelle build`: the fingerprint pass AND the compile see it, and so
-    # do the build hooks that run after the contributing one.
+    # The control: with nothing contributed the compile configures the build
+    # with the variable unset, so every value below is the hook's.
+    reset()
+    run("build", extra_env=probe_env)
+    assert [c[:2] for c in configured()] == [["Debug", "-"]], configured()
+    # `labelle build`: the compile sees it, and so do the build hooks that
+    # run after the contributing one.
     reset()
     run("build", extra_env=contributing)
-    assert [c[:2] for c in configured()] == [["Debug", "from-tc"], ["Debug", "from-tc"]], configured()
+    assert [c[:2] for c in configured()] == [["Debug", "from-tc"]], configured()
     assert all(same_dir(c[2], toolbin) for c in configured()), configured()
     build_hooks = by_id(zig_out)
     assert build_hooks["pre"]["probe_toolchain"] == "from-tc" and build_hooks["stamp"]["probe_toolchain"] == "from-tc", build_hooks
@@ -884,7 +884,7 @@ with tempfile.TemporaryDirectory(prefix="labelle-hooks-") as temp:
     a_manifest.write_text(manifest("fixture-a", ENV_HOOKS[1:]))
     reset()
     run("build", extra_env=contributing)
-    assert [c[:2] for c in configured()] == [["Debug", "-"], ["Debug", "-"]], configured()
+    assert [c[:2] for c in configured()] == [["Debug", "-"]], configured()
     assert all(e["probe_toolchain"] is None for e in log(zig_out)), log(zig_out)
     a_manifest.write_text(manifest("fixture-a", ENV_HOOKS))
     # A malformed env_file fails before any compile, naming the hook.
@@ -894,7 +894,7 @@ with tempfile.TemporaryDirectory(prefix="labelle-hooks-") as temp:
     bad = run("build", code=1, extra_env=dict(probe_env, PROVIDER_PROBE_ENV=f"pre|{malformed}"))
     assert "labelle: hook 'fixture-a/pre' wrote an invalid env_file: not a valid env_file document" in bad.stderr, bad.stderr
     assert "build ok" not in bad.stderr and not exe.exists(), bad.stderr
-    assert [c[:2] for c in configured()] == [["Debug", "-"]], configured()  # the fingerprint pass only
+    assert configured() == [], configured()  # no compile ran
     assert "stamp" not in by_id(zig_out), log(zig_out)
     # Before generation: an empty file stops the command before the assembler.
     empty = base / "empty.json"
@@ -994,8 +994,7 @@ with tempfile.TemporaryDirectory(prefix="labelle-hooks-") as temp:
 
     # ── contract 1.6.0: the target owner's build_options (cli#471 D3) ─────
     # The owner's `before generate` hook contributes `-Dprobe_opt=on`: the
-    # fingerprint pass and the compile both configure with it, after the
-    # CLI's own `-Doptimize`.
+    # compile configures with it, after the CLI's own `-Doptimize`.
     options_file = base / "build-options.json"
     options_file.write_text(json.dumps({"build_options": [{"name": "probe_opt", "value": "on"}]}))
     OPTS = [hook("tc", "generate", "before", target="android"), hook("stamp-owned", "build", "after", target="android")]
@@ -1004,7 +1003,7 @@ with tempfile.TemporaryDirectory(prefix="labelle-hooks-") as temp:
     reset()
     run("build", "--platform=android", extra_env=opts_env)
     lines = [line.split("|") for line in owned_log.read_text().splitlines()]
-    assert [(c[0], c[3]) for c in lines] == [("Debug", "on"), ("ReleaseSafe", "on")], lines
+    assert [(c[0], c[3]) for c in lines] == [("ReleaseSafe", "on")], lines
     # A CLI-owned option is refused before generation, naming the hook.
     options_file.write_text(json.dumps({"build_options": [{"name": "optimize", "value": "Debug"}]}))
     reset()

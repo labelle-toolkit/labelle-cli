@@ -203,6 +203,21 @@ fn sanitizeTarget(allocator: std.mem.Allocator, target: []const u8) ![]u8 {
     return sanitized;
 }
 
+/// The container's shell: install Zig, then build `subdir` of the mounted
+/// `.labelle/` ONCE with `build_cmd`. The assembler's `build.zig.zon`
+/// fingerprint is already valid (cli#507), so there is no probe build and
+/// no `build.zig.zon` patch first. Caller owns the slice.
+fn containerScript(allocator: std.mem.Allocator, install_zig: []const u8, subdir: []const u8, build_cmd: []const u8) ![]u8 {
+    return allocator.print("{s} && cd /labelle/{s} && {s}", .{ install_zig, subdir, build_cmd });
+}
+
+test "docker: the container builds once and leaves build.zig.zon alone (cli#507)" {
+    const a = std.testing.allocator;
+    const script = try containerScript(a, "INSTALL", "game_desktop", "zig build -Dtarget=x86_64-linux");
+    defer a.free(script);
+    try std.testing.expectEqualStrings("INSTALL && cd /labelle/game_desktop && zig build -Dtarget=x86_64-linux", script);
+}
+
 /// Run `zig build` inside a Docker container with inherited stdio, sharing
 /// the host Zig cache. macOS targets never get here: argument parsing refuses
 /// them (cli#471 X3). Returns the exit code of the docker process.
@@ -243,16 +258,7 @@ pub fn runBuild(allocator: std.mem.Allocator, project_dir: []const u8, target_di
     const effective_cmd = try allocator.print("zig build -Dtarget={s}{s}", .{ effective_target, optimize_part orelse "" });
     defer allocator.free(effective_cmd);
 
-    // Fix fingerprint: run build once to get the error, patch if needed, then build for real.
-    // Only re-runs the build if a fingerprint was actually found and patched.
-    const script = try allocator.print(
-        "{s} && cd /labelle/{s} && " ++
-            "BUILD_OUT=$({s} 2>&1 || true) && " ++
-            "FP=$(echo \"$BUILD_OUT\" | grep 'use this value:' | head -1 | sed 's/.*use this value: //') && " ++
-            "if [ -n \"$FP\" ]; then sed -i \"s|.fingerprint = .*,|.fingerprint = $FP,|\" build.zig.zon; fi && " ++
-            "{s}",
-        .{ install_zig, subdir, effective_cmd, effective_cmd },
-    );
+    const script = try containerScript(allocator, install_zig, subdir, effective_cmd);
     defer allocator.free(script);
 
     // Share the host Zig cache for pre-fetched packages.

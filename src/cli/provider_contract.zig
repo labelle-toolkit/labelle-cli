@@ -109,8 +109,8 @@ pub fn stepReaches(final: Step, step: Step) bool {
 
 /// The hook slots whose context names an `env_file` (wire `1.3.0`+): the
 /// `before generate`, `after generate` and `before build` hooks, which run
-/// ahead of the zig invocations a contributed environment is for (the
-/// generation-time fingerprint pass and the compile). Every other hook and
+/// ahead of what a contributed environment is for (the assembler's
+/// generate and the compile). Every other hook and
 /// every command gets `env_file: null`.
 pub fn envFileSlot(invocation: Invocation) bool {
     if (invocation.kind != .hook) return false;
