@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 parser = argparse.ArgumentParser()
@@ -174,7 +175,31 @@ with tempfile.TemporaryDirectory(prefix="labelle-watch-compile-") as temp:
     def log():
         return watch_log.read_text().splitlines() if watch_log.exists() else []
 
+    def published():
+        """The session's published (generation, data), or None once it is torn down."""
+        try:
+            return ((session_dir / "generation").read_text().strip(),
+                    (session_dir / "current" / "bin" / "data.txt").read_text().strip())
+        except OSError:
+            return None
+
+    # Watch publication from the test itself while the session stops: the
+    # replacement stops polling once it exits, and teardown removes the
+    # session directory, so neither `watch.log` nor the directory can show a
+    # publication made in between.
+    observed = set()
+    stopping = threading.Event()
+
+    def observe():
+        while not stopping.is_set():
+            state = published()
+            if state:
+                observed.add(state)
+            time.sleep(0.005)
+
+    observer = threading.Thread(target=observe, daemon=True)
     pids = []
+    server_child = []
     try:
         wait_for("generation 0", lambda: "gen=0 data=one" in log() or (proc.poll() is not None and "exited"))
         assert "gen=0 data=one" in log(), f"labelle exited before generation 0:\n{output()}"
@@ -185,15 +210,21 @@ with tempfile.TemporaryDirectory(prefix="labelle-watch-compile-") as temp:
         pids = [int(p) for p in wait_for("the slow compile step", lambda: marker.exists() and marker.read_text().split())]
         assert all(alive(p) for p in pids), pids
         assert "FIXTURE_GENERATE" in output(), output()
+        assert published() == ("0", "one"), published()
+        observer.start()
         started = time.monotonic()
         stop.write_text("0")
         status = proc.wait(timeout=120)
+        stopping.set()
+        observer.join()
         assert status == 0, (status, output())
         assert time.monotonic() - started < 60, "the session waited the slow compile out instead of cancelling it"
         assert "rebuild cancelled" in output(), output()
         assert not session_dir.exists(), "no cleanup"
-        # Nothing from the cancelled rebuild was published.
+        # Nothing from the cancelled rebuild was published, as seen by the
+        # replacement and by the test up to teardown.
         assert log() == ["gen=0 data=one"], log()
+        assert observed <= {("0", "one")}, observed
         # The build step, its grandchild and the replacement's grandchild
         # are all gone (POSIX process groups; Windows job objects).
         for pid in pids + [server_child[1]]:
@@ -202,17 +233,23 @@ with tempfile.TemporaryDirectory(prefix="labelle-watch-compile-") as temp:
         print("---- labelle output ----\n" + output(), file=sys.stderr)
         raise
     finally:
+        stopping.set()
         Path(f"{marker}.arm").unlink(missing_ok=True)
         if proc.poll() is None:
             proc.kill()
             proc.wait()
         err.close()
-        # Never leave a lingering helper behind on failure either.
-        for pid in pids:
-            if alive(pid):
-                try:
-                    os.kill(pid, 9)
-                except OSError:
-                    pass
+        # Never leave a lingering helper behind on failure either: on POSIX
+        # the replacement and its grandchild run in their own process group,
+        # out of reach of `proc.kill()`.
+        leftovers = [pid for pid in pids + server_child if alive(pid)]
+        for pid in leftovers:
+            try:
+                os.kill(pid, 9)
+            except OSError:
+                pass
+        deadline = time.monotonic() + 10
+        while any(alive(pid) for pid in leftovers) and time.monotonic() < deadline:
+            time.sleep(0.1)
 
     print("PASS: a watch session stopped mid-compile cancels the rebuild and leaves no process behind")
