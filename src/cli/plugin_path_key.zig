@@ -39,6 +39,66 @@ pub fn firstBadByte(segment: []const u8, os: std.Target.Os.Tag) ?u8 {
     return null;
 }
 
+/// Device names Win32 reserves in every directory, matched case-insensitively
+/// against a component's stem (the part before its first `.`, trailing
+/// spaces dropped): `nul.txt` and `Con .tar.gz` are the devices too.
+/// `COM`/`LPT` plus one digit 1-9 (or a superscript ¹²³) are checked in
+/// code; `COM0`/`LPT0` are ordinary names (Microsoft's "Naming Files,
+/// Paths, and Namespaces" lists only 1-9).
+const windows_reserved = [_][]const u8{ "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$" };
+
+fn isWindowsReservedStem(stem: []const u8) bool {
+    for (windows_reserved) |r| {
+        if (std.ascii.eqlIgnoreCase(stem, r)) return true;
+    }
+    if (stem.len < 4) return false;
+    if (!std.ascii.eqlIgnoreCase(stem[0..3], "COM") and !std.ascii.eqlIgnoreCase(stem[0..3], "LPT")) return false;
+    const n = stem[3..];
+    if (n.len == 1 and n[0] >= '1' and n[0] <= '9') return true;
+    return std.mem.eql(u8, n, "¹") or std.mem.eql(u8, n, "²") or std.mem.eql(u8, n, "³");
+}
+
+/// The first `/`- or `\`-separated component of `segment` that `os` cannot
+/// use as a file name although every byte is allowed, or null. Windows
+/// only (#506): a reserved device name (`CON`, `NUL.txt`, `COM1`, …) names
+/// the device instead of a directory, and a trailing `.` or space is
+/// stripped, so `x.` and `x ` both land in `x`. Neither panics (`Dir.access`
+/// answers `FileNotFound`), but neither is a cache slot of its own. Empty,
+/// `.` and `..` components are the callers' concern, as in `firstBadByte`.
+pub fn firstBadComponent(segment: []const u8, os: std.Target.Os.Tag) ?[]const u8 {
+    if (os != .windows) return null;
+    var parts = std.mem.tokenizeAny(u8, segment, "/\\");
+    while (parts.next()) |part| {
+        if (std.mem.eql(u8, part, ".") or std.mem.eql(u8, part, "..")) continue;
+        const last = part[part.len - 1];
+        if (last == '.' or last == ' ') return part;
+        const stem = part[0 .. std.mem.indexOfScalar(u8, part, '.') orelse part.len];
+        if (isWindowsReservedStem(std.mem.trimEnd(u8, stem, " "))) return part;
+    }
+    return null;
+}
+
+/// True when `os` can name `segment`: no bad byte and no bad component.
+pub fn usable(segment: []const u8, os: std.Target.Os.Tag) bool {
+    return firstBadByte(segment, os) == null and firstBadComponent(segment, os) == null;
+}
+
+/// What is wrong with `segment` on `os`, phrased to follow "it ", or null
+/// when it is usable. Allocated in `allocator`.
+fn defect(allocator: std.mem.Allocator, segment: []const u8, os: std.Target.Os.Tag) !?[]const u8 {
+    if (firstBadByte(segment, os)) |bad| {
+        if (bad < 0x20 or bad == 0x7f) return try allocator.print("contains control byte 0x{x:0>2}", .{bad});
+        return try allocator.print("contains '{c}', which {s} does not allow in a file name", .{ bad, @tagName(os) });
+    }
+    if (firstBadComponent(segment, os)) |part| {
+        const last = part[part.len - 1];
+        if (last == '.' or last == ' ')
+            return try allocator.print("has the component '{s}', which ends in {s} that {s} strips from a file name", .{ part, if (last == '.') "a '.'" else "a space", @tagName(os) });
+        return try allocator.print("has the component '{s}', a device name {s} reserves", .{ part, @tagName(os) });
+    }
+    return null;
+}
+
 /// `<packages_dir>/plugins/<repo>/<version>`, or `error.UnusableCachePath`
 /// when `repo` or `version` cannot be named on `os`. Silent: callers that
 /// face the user report through `report`.
@@ -49,7 +109,7 @@ pub fn pluginCachePathFor(
     repo: []const u8,
     version: []const u8,
 ) (Error || std.mem.Allocator.Error)![]const u8 {
-    if (firstBadByte(repo, os) != null or firstBadByte(version, os) != null) return error.UnusableCachePath;
+    if (!usable(repo, os) or !usable(version, os)) return error.UnusableCachePath;
     return std.fs.path.join(allocator, &.{ packages_dir, "plugins", repo, version });
 }
 
@@ -87,24 +147,19 @@ pub fn normalizeRemote(repo: []const u8) []const u8 {
 /// fix it, or null when both are usable. Allocated in `allocator`. Same
 /// wording as the assembler's `path_key.problem`.
 pub fn problem(allocator: std.mem.Allocator, os: std.Target.Os.Tag, repo: []const u8, version: []const u8) !?[]const u8 {
-    const which: []const u8, const value: []const u8, const bad: u8 = if (firstBadByte(repo, os)) |c|
-        .{ "repo", repo, c }
-    else if (firstBadByte(version, os)) |c|
-        .{ "version", version, c }
+    const which: []const u8, const value: []const u8, const what: []const u8 = if (try defect(allocator, repo, os)) |w|
+        .{ "repo", repo, w }
+    else if (try defect(allocator, version, os)) |w|
+        .{ "version", version, w }
     else
         return null;
-
-    const what = if (bad < 0x20 or bad == 0x7f)
-        try allocator.print("contains control byte 0x{x:0>2}", .{bad})
-    else
-        try allocator.print("contains '{c}', which {s} does not allow in a file name", .{ bad, @tagName(os) });
     defer allocator.free(what);
 
     // For the repo, the fetcher's own identity names the same remote without
     // the scheme/query — suggest it when it is itself usable, so the fix is
     // one copy-paste.
     const canonical = if (std.mem.eql(u8, which, "repo")) normalizeRemote(repo) else "";
-    if (canonical.len > 0 and firstBadByte(canonical, os) == null and !std.mem.eql(u8, canonical, repo)) {
+    if (canonical.len > 0 and usable(canonical, os) and !std.mem.eql(u8, canonical, repo)) {
         return try allocator.print("package {s} '{s}' cannot be used as a cache path: it {s}. Spell it '{s}' — the same remote", .{ which, value, what, canonical });
     }
     return try allocator.print("package {s} '{s}' cannot be used as a cache path: it {s}", .{ which, value, what });
@@ -204,4 +259,81 @@ test "plugin_path_key: problem names the field and byte, and suggests the canoni
     const long_repo = "git+https://github.com/labelle-toolkit/" ++ &@as([1200]u8, @splat('x'));
     const long = (try problem(a, .windows, long_repo, "1.0.0")).?;
     try testing.expect(std.mem.indexOf(u8, long, "Spell it 'github.com/labelle-toolkit/" ++ &@as([1200]u8, @splat('x')) ++ "'") != null);
+}
+
+test "plugin_path_key: firstBadComponent — reserved device names and trailing '.'/space on Windows only (#506)" {
+    const Case = struct { s: []const u8, bad: ?[]const u8 };
+    const cases = [_]Case{
+        .{ .s = "github.com/labelle-toolkit/labelle-example", .bad = null },
+        .{ .s = "1.2.3-rc.1+build.5", .bad = null },
+        .{ .s = "github.com/acme/CON/x", .bad = "CON" },
+        .{ .s = "github.com/acme/con", .bad = "con" },
+        .{ .s = "NUL.txt", .bad = "NUL.txt" },
+        .{ .s = "x/Con .tar.gz", .bad = "Con .tar.gz" },
+        .{ .s = "prn", .bad = "prn" },
+        .{ .s = "AUX.", .bad = "AUX." },
+        .{ .s = "COM1", .bad = "COM1" },
+        .{ .s = "lpt9.log", .bad = "lpt9.log" },
+        .{ .s = "COM¹", .bad = "COM¹" },
+        .{ .s = "conin$", .bad = "conin$" },
+        .{ .s = "github.com/acme/x./y", .bad = "x." },
+        .{ .s = "github.com/acme/x /y", .bad = "x " },
+        .{ .s = "1.0.", .bad = "1.0." },
+        .{ .s = "a\\NUL", .bad = "NUL" },
+        // Lookalikes Win32 accepts.
+        .{ .s = "CONSOLE", .bad = null },
+        .{ .s = "github.com/acme/console.log", .bad = null },
+        .{ .s = "COM10", .bad = null },
+        .{ .s = "COM0", .bad = null },
+        .{ .s = "lpt0", .bad = null },
+        .{ .s = "github.com/acme/LPT0.txt", .bad = null },
+        .{ .s = "com0.tar.gz/x", .bad = null },
+        .{ .s = "COM", .bad = null },
+        .{ .s = "LPTX", .bad = null },
+        .{ .s = "acme/nullable", .bad = null },
+        .{ .s = ".hidden/x", .bad = null },
+        // Traversal and emptiness stay the callers' concern.
+        .{ .s = "plugins/../x", .bad = null },
+        .{ .s = "./x", .bad = null },
+        .{ .s = "a//b", .bad = null },
+        .{ .s = "", .bad = null },
+    };
+    for (cases) |c| {
+        const got = firstBadComponent(c.s, .windows);
+        if (c.bad) |want| {
+            try testing.expectEqualStrings(want, got orelse return error.TestExpectedBadComponent);
+            try testing.expect(!usable(c.s, .windows));
+        } else {
+            try testing.expectEqual(@as(?[]const u8, null), got);
+        }
+        try testing.expectEqual(@as(?[]const u8, null), firstBadComponent(c.s, .linux));
+        try testing.expectEqual(@as(?[]const u8, null), firstBadComponent(c.s, .macos));
+    }
+}
+
+test "plugin_path_key: a device name or trailing '.'/space is refused and named on Windows, kept verbatim on POSIX (#506)" {
+    const a = testing.allocator;
+    try testing.expectError(error.UnusableCachePath, pluginCachePathFor(a, .windows, "P", "github.com/acme/CON", "1.0.0"));
+    try testing.expectError(error.UnusableCachePath, pluginCachePathFor(a, .windows, "P", "github.com/acme/x", "1.0."));
+    try testing.expectError(error.UnusableCachePath, pluginCachePathFor(a, .windows, "P", "github.com/acme/x ", "1.0.0"));
+    const p = try pluginCachePathFor(a, .linux, "P", "github.com/acme/CON", "1.0.");
+    defer a.free(p);
+    const want = try std.fs.path.join(a, &.{ "P", "plugins", "github.com/acme/CON", "1.0." });
+    defer a.free(want);
+    try testing.expectEqualStrings(want, p);
+
+    var arena = std.heap.ArenaAllocator.init(a);
+    defer arena.deinit();
+    const ar = arena.allocator();
+    const dev = (try problem(ar, .windows, "github.com/acme/nul.txt", "1.0.0")).?;
+    try testing.expectEqualStrings("package repo 'github.com/acme/nul.txt' cannot be used as a cache path: it has the component 'nul.txt', a device name windows reserves", dev);
+    const dot = (try problem(ar, .windows, "github.com/acme/x", "1.0.")).?;
+    try testing.expectEqualStrings("package version '1.0.' cannot be used as a cache path: it has the component '1.0.', which ends in a '.' that windows strips from a file name", dot);
+    const space = (try problem(ar, .windows, "github.com/acme/x /y", "1.0.0")).?;
+    try testing.expect(std.mem.indexOf(u8, space, "'x ', which ends in a space") != null);
+    // The canonical spelling keeps the device name, so it is not suggested.
+    const no_hint = (try problem(ar, .windows, "git+https://github.com/acme/CON", "1.0.0")).?;
+    try testing.expect(std.mem.indexOf(u8, no_hint, "contains ':'") != null);
+    try testing.expect(std.mem.indexOf(u8, no_hint, "Spell it") == null);
+    try testing.expect((try problem(ar, .linux, "github.com/acme/CON", "1.0.")) == null);
 }
