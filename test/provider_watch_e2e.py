@@ -29,6 +29,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 parser = argparse.ArgumentParser()
@@ -283,17 +284,68 @@ with tempfile.TemporaryDirectory(prefix="labelle-watch-") as temp:
         # neither the install nor generation does; the first session's
         # status file and lock are untouched.
         prebuild_marker.unlink(missing_ok=True)
+        # The status file is NOT byte-stable here: the live session's
+        # keepalive ticker rewrites it every 500ms with fresh `elapsed_ms`
+        # and `updated_at_ms` (`progress.zig`, cli#495). What the refused
+        # session must never do is write a record of its OWN, which would
+        # be a `resolve` or `failed` record whose `elapsed_ms` restarts
+        # near 0. So every record seen while it runs must be the live
+        # session's: phase `run`, the same detail, and an `elapsed_ms` that
+        # never goes backward.
         status_file = target_dir / ".build-progress.json"
-        status_before = status_file.read_bytes() if status_file.exists() else None
+        status_before = json.loads(status_file.read_bytes())
+        assert status_before["phase"] == "run", status_before
+        status_seen = []
+        watcher_failed = []
+        refused_done = threading.Event()
+
+        def read_status():
+            # The writer renames over the file atomically, so a read never
+            # sees a torn record (ValueError fails at once). On Windows an
+            # open or read can still fail while the rename replaces the
+            # file; retry that before calling the file unreadable.
+            for _ in range(100):
+                try:
+                    return json.loads(status_file.read_bytes())
+                except OSError as err:
+                    failure = err
+                    time.sleep(0.005)
+            return {"unreadable": repr(failure)}
+
+        def watch_status():
+            try:
+                while True:
+                    last = refused_done.is_set()
+                    status_seen.append(read_status())
+                    if last:
+                        return
+                    time.sleep(0.005)
+            except BaseException as err:
+                watcher_failed.append(err)
+
+        status_watcher = threading.Thread(target=watch_status)
+        status_watcher.start()
         lock_before = (project / "labelle.lock").read_bytes()
         prebuild_env = {k: v for k, v in env.items() if k != "LABELLE_NO_PREBUILD"}
-        second = subprocess.run([cli, "run", f"--platform={TARGET}", "--watch", "--progress=off"], cwd=project, env=prebuild_env,
-                                text=True, capture_output=True, timeout=600)
+        try:
+            second = subprocess.run([cli, "run", f"--platform={TARGET}", "--watch", "--progress=off"], cwd=project,
+                                    env=prebuild_env, text=True, capture_output=True, timeout=600)
+        finally:
+            refused_done.set()
+            status_watcher.join()
         assert second.returncode == 1, (second.returncode, second.stderr)
         assert "another watch session (pid" in second.stderr, second.stderr
         assert not prebuild_marker.exists(), "the refused session ran its prebuild step"
         assert "FIXTURE_INSTALL_DONE" not in second.stderr and "FIXTURE_GENERATE" not in second.stderr, second.stderr
-        assert (status_file.read_bytes() if status_file.exists() else None) == status_before, "the refused session rewrote the status file"
+        assert not watcher_failed, watcher_failed
+        # The watcher always reads once more after the refused session exits.
+        assert status_seen, "the status watcher read nothing"
+        elapsed = status_before["elapsed_ms"]
+        for record in status_seen:
+            assert "unreadable" not in record, ("the status file stayed unreadable while the refused session ran", record)
+            assert record.get("phase") == "run" and record.get("detail") == status_before["detail"] \
+                and record.get("elapsed_ms", -1) >= elapsed, ("the refused session wrote the status file", status_before, record)
+            elapsed = record["elapsed_ms"]
         assert (project / "labelle.lock").read_bytes() == lock_before, "the refused session rewrote labelle.lock"
         assert generation() == "0" and published_data() == "one"
         # The replacement received the session and nothing else did: the
