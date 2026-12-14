@@ -144,7 +144,7 @@ fn compatWarnings(cfg: project_config.ProjectConfig, comptime emit: bool) u8 {
 /// than a git ref. A commit SHA or a branch name has no `.` after a leading
 /// number, so the major-line comparison would read noise out of it (cli#531):
 /// a SHA's digit run is not a major version.
-fn isVersionPin(pin: []const u8) bool {
+pub fn isVersionPin(pin: []const u8) bool {
     const body = if (pin.len > 0 and (pin[0] == 'v' or pin[0] == 'V')) pin[1..] else pin;
     if (body.len == 0 or !std.ascii.isDigit(body[0])) return false;
     var i: usize = 0;
