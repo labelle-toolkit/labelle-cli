@@ -12,7 +12,7 @@
 //!
 //! - From wire `1.6.0` the target owner's `before generate` / `before build`
 //!   file may also carry `build_options`, appended as `-D<name>=<value>` to
-//!   the fingerprint pass and the core compile (`Accumulator.zigArgs`). The
+//!   the core compile (`Accumulator.zigArgs`). The
 //!   owner, slot and wire gates need the hook, so `provider_hooks` applies
 //!   them; this file checks the shape.
 //!

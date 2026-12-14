@@ -36,7 +36,6 @@ pub const RebuildCtx = struct {
     asm_bin: assembler_proc.Assembler,
     project_dir: []const u8,
     platform_tag: []const u8,
-    output_dir: []const u8,
     target_dir: []const u8,
     zig_args: []const []const u8,
     /// The base environment of the compile, without any hook contribution:
@@ -131,7 +130,6 @@ pub const RebuildCtx = struct {
         HookFailed,
         ShaderPreflightFailed,
         GenerateFailed,
-        FingerprintFailed,
         ZigSpawnFailed,
         BuildFailed,
         PublishFailed,
@@ -384,17 +382,9 @@ pub const RebuildCtx = struct {
                 std.debug.print("labelle: rebuild generate failed ({s})\n", .{@errorName(err)});
                 return error.GenerateFailed;
             };
-            // 2. `generate` rewrites build.zig with a placeholder fingerprint;
-            //    re-fix it before building.
-            try self.checkCanceled();
-            runner.fixFingerprints(a, self.project_dir, self.output_dir, &self.hooks.env) catch |err| {
-                if (self.canceled()) return error.Canceled;
-                std.debug.print("labelle: rebuild fingerprint fix failed ({s})\n", .{@errorName(err)});
-                return error.FingerprintFailed;
-            };
         }
         try self.hookPhase(self.generate_plan.after, .generate, .after, self.generate_out);
-        // 3. Rebuild the target (captured output so a compile error surfaces
+        // 2. Rebuild the target (captured output so a compile error surfaces
         //    in the terminal without killing the session), inside the
         //    `build` hook phases.
         try self.hookPhase(self.build_plan.before, .build, .before, self.build_out);
@@ -405,7 +395,7 @@ pub const RebuildCtx = struct {
         }
         try self.hookPhase(self.build_plan.after, .build, .after, self.build_out);
 
-        // 4. Every build stage and every `after build` hook succeeded: only
+        // 3. Every build stage and every `after build` hook succeeded: only
         //    now may the output be published (RFC cli#466 §3.4) — unless
         //    the hooks contributed an environment the running replacement
         //    was not launched with.
