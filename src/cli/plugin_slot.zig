@@ -58,6 +58,10 @@ pub fn resolveRemotePluginFor(allocator: std.mem.Allocator, os: std.Target.Os.Ta
         std.debug.print("labelle: plugin '{s}': '.subdir = \"{s}\"' cannot be used as a cache path: it contains a character {s} does not allow in a file name\n", .{ dep.name, dep.subdir, @tagName(os) });
         return error.UnusableCachePath;
     }
+    if (path_key.firstBadComponent(sub, os)) |part| {
+        std.debug.print("labelle: plugin '{s}': '.subdir = \"{s}\"' cannot be used as a cache path: {s} cannot name its component '{s}' (a device name, or a name ending in '.' or a space)\n", .{ dep.name, dep.subdir, @tagName(os), part });
+        return error.UnusableCachePath;
+    }
     return std.fs.path.join(allocator, &.{ archive, sub });
 }
 
@@ -282,6 +286,22 @@ test "plugin slot: an unnameable repo/version/subdir is refused before any path 
     var bad_sub = debug_dep;
     bad_sub.subdir = "plugins/de:bug";
     try testing.expectError(error.UnusableCachePath, resolveRemotePluginFor(a, .windows, bad_sub));
+    // Every byte allowed, but a component Windows aliases or strips (#506).
+    var dev_repo = debug_dep;
+    dev_repo.repo = "github.com/acme/CON";
+    try testing.expectError(error.UnusableCachePath, resolveRemotePluginFor(a, .windows, dev_repo));
+    var dot_version = debug_dep;
+    dot_version.version = "1.0.";
+    try testing.expectError(error.UnusableCachePath, resolveRemotePluginFor(a, .windows, dot_version));
+    var dev_sub = debug_dep;
+    dev_sub.subdir = "plugins/nul.txt";
+    try testing.expectError(error.UnusableCachePath, resolveRemotePluginFor(a, .windows, dev_sub));
+    var space_sub = debug_dep;
+    space_sub.subdir = "plugins/debug /x";
+    try testing.expectError(error.UnusableCachePath, resolveRemotePluginFor(a, .windows, space_sub));
+    // POSIX names those fine.
+    const dev_posix = try resolveRemotePluginFor(a, .linux, dev_repo);
+    a.free(dev_posix);
 
     // POSIX can name it: the same verbatim join as before, subdir included.
     const posix = try resolveRemotePluginFor(a, .linux, git);
