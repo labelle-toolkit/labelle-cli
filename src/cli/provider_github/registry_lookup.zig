@@ -92,11 +92,13 @@ pub fn download(a: std.mem.Allocator, source: []const u8, limits: Limits) ![]con
 }
 
 /// The document in a curl run's stdout: everything before the status line
-/// `status_suffix` wrote (the last newline).
+/// `status_suffix` wrote (the last newline). Only a 2xx status is a
+/// document: `--fail` lets a redirect (3xx, not followed) exit 0.
 fn bodyOf(out: Captured) ![]const u8 {
     const cut = std.mem.lastIndexOfScalar(u8, out.stdout, '\n') orelse return error.ProviderRegistryDownloadFailed;
-    if (std.mem.eql(u8, out.stdout[cut + 1 ..], "404")) return error.ProviderRegistryNotFound;
-    if (!out.ok or cut > max_document_bytes) return error.ProviderRegistryDownloadFailed;
+    const status = out.stdout[cut + 1 ..];
+    if (std.mem.eql(u8, status, "404")) return error.ProviderRegistryNotFound;
+    if (!out.ok or status.len != 3 or status[0] != '2' or cut > max_document_bytes) return error.ProviderRegistryDownloadFailed;
     return out.stdout[0..cut];
 }
 
@@ -672,6 +674,8 @@ test "provider registry lookup: curl's status line tells HTTP 404 from every oth
         .{ .script = "printf '\n500'; exit 22", .want = error.ProviderRegistryDownloadFailed },
         .{ .script = "printf '\n403'; exit 56", .want = error.ProviderRegistryDownloadFailed },
         .{ .script = "printf '\n000'; exit 6", .want = error.ProviderRegistryDownloadFailed },
+        // A redirect: curl does not follow it, and --fail lets it exit 0.
+        .{ .script = "printf '{}\\n302'", .want = error.ProviderRegistryDownloadFailed },
         // A 200 that curl still failed (e.g. --max-filesize, exit 63).
         .{ .script = "printf '{}\n200'; exit 63", .want = error.ProviderRegistryDownloadFailed },
         // No status line: not a curl that honoured --write-out.
