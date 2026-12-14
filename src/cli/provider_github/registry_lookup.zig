@@ -21,7 +21,8 @@
 //!   document, the hint is generic — it still never asks the public
 //!   registry for a project whose pins came from elsewhere;
 //! - otherwise: one short-timeout download of the public registry, skipped
-//!   under `LABELLE_OFFLINE`.
+//!   under `LABELLE_OFFLINE` (`fetchPublic`: the schema-3 document, or the
+//!   schema-2 one only where that answers HTTP 404).
 //!
 //! The candidate is the newest release that declares the name; in a
 //! schema-3 document, the newest whose recorded `command_contract` this CLI
@@ -39,7 +40,21 @@ const registry = @import("../provider_registry.zig");
 const files = @import("files.zig");
 const pin = @import("pin.zig");
 
-pub const registry_url = "https://raw.githubusercontent.com/labelle-toolkit/labelle-registry/main/providers.json";
+/// The public registry: the schema-3 document (each release's
+/// `command_contract`). It has its own path because CLI 2.x reads only
+/// `providers.json` and refuses any schema but 1 and 2 there.
+pub const registry_url = "https://raw.githubusercontent.com/labelle-toolkit/labelle-registry/main/providers.v3.json";
+
+/// The public registry's schema-2 document, which CLI 2.x reads. The
+/// registry keeps it listing the same releases as `registry_url`. This CLI
+/// reads it only when `registry_url` answers HTTP 404 (`fetchPublic`), and
+/// treats a lock or record naming it as the public registry.
+pub const legacy_registry_url = "https://raw.githubusercontent.com/labelle-toolkit/labelle-registry/main/providers.json";
+
+/// Either public registry document (`registry_url`, `legacy_registry_url`).
+pub fn isPublic(source: []const u8) bool {
+    return std.mem.eql(u8, source, registry_url) or std.mem.eql(u8, source, legacy_registry_url);
+}
 
 /// Set to anything but empty or `0` to skip the no-provider diagnostic's
 /// registry download (no network).
@@ -58,18 +73,43 @@ pub const Limits = struct {
 /// The largest registry document the CLI accepts, from a download or a file.
 pub const max_document_bytes: usize = 1024 * 1024;
 
+/// Appended to curl's stdout after the body: a newline and the HTTP status.
+/// It goes to stdout, which every curl prints `--write-out` to, and is cut
+/// off again in `bodyOf`.
+const status_suffix = "\n%{http_code}";
+const status_suffix_len = "\n000".len;
+
 /// Download a registry document over HTTPS with curl; curl cannot execute
 /// the returned document. The 1 MiB cap is enforced here, on the captured
 /// stdout, not only by `--max-filesize`: curl before 8.4.0 ignores that flag
 /// when the response size is unknown (chunked). Oversize is a failed download.
+/// HTTP 404 is `ProviderRegistryNotFound` (curl's exit code for it varies
+/// by version and protocol, so the status itself is read); every other
+/// failure is `ProviderRegistryDownloadFailed`.
 pub fn download(a: std.mem.Allocator, source: []const u8, limits: Limits) ![]const u8 {
-    return capture(a, &.{ "curl", "--fail", "--silent", "--show-error", "--proto", "=https", "--connect-timeout", limits.connect_timeout, "--max-time", limits.max_time, "--max-filesize", "1048576", source }, max_document_bytes);
+    const out = try run(a, &.{ "curl", "--fail", "--silent", "--show-error", "--proto", "=https", "--connect-timeout", limits.connect_timeout, "--max-time", limits.max_time, "--max-filesize", "1048576", "--write-out", status_suffix, source }, max_document_bytes + status_suffix_len);
+    return bodyOf(out);
 }
 
-/// Run `argv` and return its stdout, failing with
-/// `ProviderRegistryDownloadFailed` on a non-zero exit or when stdout grows
-/// past `limit` bytes (the child is killed as soon as it does).
-fn capture(a: std.mem.Allocator, argv: []const []const u8, limit: usize) ![]const u8 {
+/// The document in a curl run's stdout: everything before the status line
+/// `status_suffix` wrote (the last newline).
+fn bodyOf(out: Captured) ![]const u8 {
+    const cut = std.mem.lastIndexOfScalar(u8, out.stdout, '\n') orelse return error.ProviderRegistryDownloadFailed;
+    if (std.mem.eql(u8, out.stdout[cut + 1 ..], "404")) return error.ProviderRegistryNotFound;
+    if (!out.ok or cut > max_document_bytes) return error.ProviderRegistryDownloadFailed;
+    return out.stdout[0..cut];
+}
+
+const Captured = struct {
+    stdout: []const u8,
+    /// The child exited with status 0.
+    ok: bool,
+};
+
+/// Run `argv` and capture its stdout, failing with
+/// `ProviderRegistryDownloadFailed` when stdout grows past `limit` bytes
+/// (the child is killed as soon as it does).
+fn run(a: std.mem.Allocator, argv: []const []const u8, limit: usize) !Captured {
     const result = std.process.run(a, config.globalIo(), .{
         .argv = argv,
         .stdout_limit = .limited(limit),
@@ -78,8 +118,31 @@ fn capture(a: std.mem.Allocator, argv: []const []const u8, limit: usize) ![]cons
         error.StreamTooLong => return error.ProviderRegistryDownloadFailed,
         else => return err,
     };
-    if (result.term != .exited or result.term.exited != 0) return error.ProviderRegistryDownloadFailed;
-    return result.stdout;
+    return .{ .stdout = result.stdout, .ok = result.term == .exited and result.term.exited == 0 };
+}
+
+/// `run`, failing with `ProviderRegistryDownloadFailed` on a non-zero exit too.
+fn capture(a: std.mem.Allocator, argv: []const []const u8, limit: usize) ![]const u8 {
+    const out = try run(a, argv, limit);
+    if (!out.ok) return error.ProviderRegistryDownloadFailed;
+    return out.stdout;
+}
+
+/// A public registry document and the URL it was read from.
+pub const Fetched = struct {
+    source: []const u8,
+    bytes: []const u8,
+};
+
+/// Read the public registry: `registry_url`, or `legacy_registry_url` when
+/// (and only when) `registry_url` answers HTTP 404, as before the registry
+/// published its schema-3 document. Any other failure of the first
+/// download is returned, never hidden behind the fallback.
+pub fn fetchPublic(a: std.mem.Allocator, fetch: Fetcher) anyerror!Fetched {
+    if (fetch(a, registry_url)) |bytes| {
+        return .{ .source = registry_url, .bytes = bytes };
+    } else |err| if (err != error.ProviderRegistryNotFound) return err;
+    return .{ .source = legacy_registry_url, .bytes = try fetch(a, legacy_registry_url) };
 }
 
 /// Project-local record of the registry source the project's last
@@ -137,7 +200,7 @@ pub fn readLockSource(a: std.mem.Allocator, root: []const u8) LockSource {
     const bytes = files.read(a, path, max_document_bytes) catch return .unknown;
     const lock = pin.parseLock(a, bytes) catch return .unknown;
     const source = lock.registry orelse return .unknown;
-    return if (std.mem.eql(u8, source, registry_url)) .public else .{ .custom = source };
+    return if (isPublic(source)) .public else .{ .custom = source };
 }
 
 /// Record the source an accept used (a local path made absolute) with the
@@ -258,7 +321,8 @@ fn fetchLive(a: std.mem.Allocator, url: []const u8) anyerror![]const u8 {
 /// - The lock names a custom source: the verified record of THAT source
 ///   answers from its document; anything else is a generic miss. Nothing is
 ///   downloaded, and the public registry is never asked.
-/// - The lock names the public registry: one download of it, unless offline.
+/// - The lock names the public registry (either document): one download of
+///   it (`fetchPublic`), unless offline.
 /// - The lock names no source (none, schema 1, unreadable): the record
 ///   decides, as before lock schema 2. A verified record of a custom source
 ///   answers; one that does not verify is a miss (the project may use a
@@ -281,7 +345,7 @@ pub fn lookupOwner(a: std.mem.Allocator, root: ?[]const u8, declaration: registr
             .unknown => switch (recorded) {
                 .none => {},
                 .unverified => return .{ .miss = .{ .reason = .unverified_source } },
-                .verified => |record| if (!std.mem.eql(u8, record.source, registry_url)) {
+                .verified => |record| if (!isPublic(record.source)) {
                     const doc = registry.parse(a, record.document) catch return .{ .miss = .{ .reason = .unverified_source } };
                     return ownerIn(doc, declaration, record.source);
                 },
@@ -289,7 +353,7 @@ pub fn lookupOwner(a: std.mem.Allocator, root: ?[]const u8, declaration: registr
         }
     }
     if (offline) return .{ .miss = .{ .reason = .offline } };
-    const bytes = fetch(a, registry_url) catch return .{ .miss = .{ .reason = .unreachable_registry } };
+    const bytes = (fetchPublic(a, fetch) catch return .{ .miss = .{ .reason = .unreachable_registry } }).bytes;
     if (bytes.len > max_document_bytes) return .{ .miss = .{ .reason = .unreachable_registry } };
     const doc = registry.parse(a, bytes) catch return .{ .miss = .{ .reason = .unreachable_registry } };
     return ownerIn(doc, declaration, null);
@@ -584,6 +648,117 @@ test "provider registry lookup: a namespace is answered by the same one document
 test "provider registry lookup: the resolve and hint limits stay distinct and the url is the resolve default" {
     try std.testing.expect(!std.mem.eql(u8, Limits.resolve.max_time, Limits.hint.max_time));
     try std.testing.expect(std.mem.startsWith(u8, registry_url, "https://raw.githubusercontent.com/"));
+    // The schema-3 document has its own path; CLI 2.x keeps reading providers.json.
+    try std.testing.expect(std.mem.endsWith(u8, registry_url, "/main/providers.v3.json"));
+    try std.testing.expect(std.mem.endsWith(u8, legacy_registry_url, "/main/providers.json"));
+    try std.testing.expect(isPublic(registry_url) and isPublic(legacy_registry_url));
+    try std.testing.expect(!isPublic("https://example.test/fork/providers.json"));
+}
+
+test "provider registry lookup: curl's status line tells HTTP 404 from every other failure, whatever curl's exit code" {
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const limit = max_document_bytes + status_suffix_len;
+    const Case = struct { script: []const u8, want: anyerror![]const u8 };
+    const cases = [_]Case{
+        // A document: the body, without the status line (its own newlines kept).
+        .{ .script = "printf '{\n}\n200'", .want = "{\n}" },
+        // HTTP 404: curl 8 exits 22 over HTTP/1.1 and 56 over HTTP/2.
+        .{ .script = "printf '\n404'; exit 22", .want = error.ProviderRegistryNotFound },
+        .{ .script = "printf '\n404'; exit 56", .want = error.ProviderRegistryNotFound },
+        // Any other status, or no response at all, is a failed download.
+        .{ .script = "printf '\n500'; exit 22", .want = error.ProviderRegistryDownloadFailed },
+        .{ .script = "printf '\n403'; exit 56", .want = error.ProviderRegistryDownloadFailed },
+        .{ .script = "printf '\n000'; exit 6", .want = error.ProviderRegistryDownloadFailed },
+        // A 200 that curl still failed (e.g. --max-filesize, exit 63).
+        .{ .script = "printf '{}\n200'; exit 63", .want = error.ProviderRegistryDownloadFailed },
+        // No status line: not a curl that honoured --write-out.
+        .{ .script = "printf '{}'", .want = error.ProviderRegistryDownloadFailed },
+    };
+    for (cases) |case| {
+        const got = bodyOf(try run(a, &.{ "/bin/sh", "-c", case.script }, limit));
+        if (case.want) |body| {
+            try std.testing.expectEqualStrings(body, try got);
+        } else |err| try std.testing.expectError(err, got);
+    }
+    // The 1 MiB cap is on the body: exactly 1 MiB plus the status line
+    // passes, one byte more does not.
+    const exact = try bodyOf(try run(a, &.{ "/bin/sh", "-c", "head -c 1048576 /dev/zero; printf '\n200'" }, limit));
+    try std.testing.expectEqual(max_document_bytes, exact.len);
+    try std.testing.expectError(error.ProviderRegistryDownloadFailed, run(a, &.{ "/bin/sh", "-c", "head -c 1048577 /dev/zero; printf '\n200'" }, limit));
+}
+
+fn fetchSchemaThreeMissing(a: std.mem.Allocator, url: []const u8) anyerror![]const u8 {
+    note(url);
+    if (std.mem.eql(u8, url, registry_url)) return error.ProviderRegistryNotFound;
+    return a.dupe(u8, live_doc);
+}
+
+fn fetchFailsThenLegacy(a: std.mem.Allocator, url: []const u8) anyerror![]const u8 {
+    note(url);
+    if (std.mem.eql(u8, url, registry_url)) return error.ProviderRegistryDownloadFailed;
+    return a.dupe(u8, live_doc);
+}
+
+test "provider registry lookup: the public registry falls back to providers.json on HTTP 404 only" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // Published: the schema-3 document alone is read.
+    fetch_calls = 0;
+    const three = try fetchPublic(a, fetchContractDoc);
+    try std.testing.expectEqualStrings(registry_url, three.source);
+    try std.testing.expectEqual(@as(usize, 1), fetch_calls);
+    // Not published (404): the schema-2 document, named as the source read.
+    fetch_calls = 0;
+    const two = try fetchPublic(a, fetchSchemaThreeMissing);
+    try std.testing.expectEqualStrings(legacy_registry_url, two.source);
+    try std.testing.expectEqualStrings(live_doc, two.bytes);
+    try std.testing.expectEqual(@as(usize, 2), fetch_calls);
+    try std.testing.expectEqualStrings(registry_url, fetched[0]);
+    try std.testing.expectEqualStrings(legacy_registry_url, fetched[1]);
+    // Any other failure is returned as it is: providers.json is not read.
+    fetch_calls = 0;
+    try std.testing.expectError(error.ProviderRegistryDownloadFailed, fetchPublic(a, fetchFailsThenLegacy));
+    try std.testing.expectEqual(@as(usize, 1), fetch_calls);
+    // A 404 from providers.json too is reported, not retried.
+    try std.testing.expectError(error.ProviderRegistryNotFound, fetchPublic(a, struct {
+        fn f(_: std.mem.Allocator, url: []const u8) anyerror![]const u8 {
+            note(url);
+            return error.ProviderRegistryNotFound;
+        }
+    }.f));
+    try std.testing.expectEqual(@as(usize, 3), fetch_calls);
+    // The no-provider hint takes the same path.
+    fetch_calls = 0;
+    try std.testing.expectEqualStrings("0.10.0", lookupOwner(a, null, .{ .target = "probe-target" }, false, fetchSchemaThreeMissing).hit.version);
+    try std.testing.expectEqual(@as(usize, 2), fetch_calls);
+    fetch_calls = 0;
+    try std.testing.expectEqual(Reason.unreachable_registry, lookupOwner(a, null, .{ .target = "probe-target" }, false, fetchFailsThenLegacy).miss.reason);
+    try std.testing.expectEqual(@as(usize, 1), fetch_calls);
+}
+
+test "provider registry lookup: a lock or record naming providers.json is the public registry" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var fx = try AcceptFixture.init(a);
+    defer fx.deinit();
+    // A lock written before providers.v3.json existed (or by a fallback).
+    try writeLock(a, fx.root, legacy_registry_url);
+    try std.testing.expect(readLockSource(a, fx.root) == .public);
+    try recordAccepted(a, fx.root, legacy_registry_url, custom_doc);
+    fetch_calls = 0;
+    const hint = lookupOwner(a, fx.root, .{ .target = "probe-target" }, false, fetchLiveDoc).hit;
+    try std.testing.expectEqualStrings("fixture", hint.package);
+    try std.testing.expect(hint.registry == null);
+    // A schema-1 lock: the record of providers.json is the public path too.
+    try writeLock(a, fx.root, null);
+    try std.testing.expectEqualStrings("fixture", lookupOwner(a, fx.root, .{ .target = "probe-target" }, false, fetchLiveDoc).hit.package);
+    try std.testing.expectEqual(@as(usize, 2), fetch_calls);
+    try std.testing.expectEqualStrings(registry_url, fetched[0]);
 }
 
 fn writeLock(a: std.mem.Allocator, root: []const u8, source: ?[]const u8) !void {
