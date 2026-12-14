@@ -1,7 +1,8 @@
 # GitHub provider pins
 
-The registry is just `providers.json` committed to the `labelle-registry`
-GitHub repository. No registry service or publishing infrastructure is involved.
+The registry is just `providers.v3.json` (and, for CLI 2.x, the same releases
+in `providers.json`) committed to the `labelle-registry` GitHub repository. No
+registry service or publishing infrastructure is involved.
 The exact schema lives in [provider contract v1](provider-contract-v1.md#4-github-manifest-and-project-integrity-lock).
 
 Moving a 1.x project onto pinned providers is walked through in

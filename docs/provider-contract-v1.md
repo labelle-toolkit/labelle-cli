@@ -235,9 +235,20 @@ Move the former platform-specific settings into these files in the platform migr
 ## 4. GitHub manifest and project integrity lock
 
 The agreed registry is a GitHub repository, `labelle-toolkit/labelle-registry`,
-containing `providers.json`. Read it directly from raw GitHub or from a local
-checkout. There is no R2 endpoint, publication service or generated snapshot.
+containing the registry documents described below. Read it directly from raw
+GitHub or from a local checkout. There is no R2 endpoint, publication service
+or generated snapshot.
 This replaces the earlier proposed index/global-lock schema.
+
+The public registry publishes the same releases in two documents on `main`:
+`providers.v3.json` (registry schema 3, below) and `providers.json` (schema 2,
+which CLI 2.x reads). This CLI's default source is `providers.v3.json`; when
+that URL answers HTTP 404, and only then, it reads `providers.json` instead
+and says so. Any other failure is reported as it is. The preview and the lock
+record the URL that was actually read, and a lock or accepted-source record
+naming either URL counts as the public registry. A source given on the
+command line is read as given, with no fallback, except the
+`providers.v3.json` URL itself.
 
 Registry and project integrity lock use the same strict UTF-8 JSON shape:
 
@@ -271,12 +282,13 @@ shape plus a required `registry` key, the registry source that accept read
 ```json
 {
   "schema_version": 2,
-  "registry": "https://raw.githubusercontent.com/labelle-toolkit/labelle-registry/main/providers.json",
+  "registry": "https://raw.githubusercontent.com/labelle-toolkit/labelle-registry/main/providers.v3.json",
   "providers": [ ... ]
 }
 ```
 
-`registry` is the source as given for a URL, and for a local `providers.json`
+`registry` is the URL that was read (for the default source, `providers.json`
+after the HTTP 404 fallback above), and for a local `providers.json`
 its path relative to the project root with `/` separators (absolute only when
 no relative path exists, such as another Windows drive), so a committed lock
 names no machine's home directory. It is one printable line. A schema-1 lock
@@ -442,8 +454,9 @@ example `">=1.0.0 <2.0.0"` (#456). A schema-2 record must not carry it.
   contract version this CLI speaks (`Registry.latestSupported`), still as a
   candidate that `--accept` verifies. A schema-2 document records no range, so
   there the candidate is the newest declaring release, by version alone.
-- CLI 2.x rejects schema 3 (`UnsupportedProviderSchema`), so the
-  public registry can move to it only once the CLIs that read it support it.
+- CLI 2.x rejects schema 3 (`UnsupportedProviderSchema`), so the public
+  registry publishes schema 3 at its own path, `providers.v3.json`, and keeps
+  `providers.json` at schema 2 for CLI 2.x (see the start of §4).
 
 ## 5. Default-package consent
 

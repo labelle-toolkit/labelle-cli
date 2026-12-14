@@ -33,15 +33,30 @@ const registry_lookup = @import("registry_lookup.zig");
 
 pub const registry_url = registry_lookup.registry_url;
 
+fn downloadForResolve(a: std.mem.Allocator, url: []const u8) anyerror![]const u8 {
+    return registry_lookup.download(a, url, registry_lookup.Limits.resolve);
+}
+
 /// Resolve only explicitly declared project versions. Preview is read-only
 /// apart from recording what was shown in `preview_name`; --accept re-fetches
 /// metadata, requires it to equal that record, verifies sources, and runs no
 /// package code.
-pub fn resolve(a: std.mem.Allocator, root: []const u8, source: []const u8, accept: bool, offline: bool, reserved: []const []const u8) !void {
+///
+/// `registry_url` (the default) is read with `fetchPublic`: when it answers
+/// HTTP 404 the schema-2 `legacy_registry_url` is read instead, and the
+/// preview and lock record the URL that was actually read.
+pub fn resolve(a: std.mem.Allocator, root: []const u8, requested: []const u8, accept: bool, offline: bool, reserved: []const []const u8) !void {
     // Fail closed before any network or archive work when nothing was reviewed.
     const preview: ?Preview = if (accept) try loadPreview(a, root) else null;
     var metadata: []const u8 = undefined;
-    if (std.mem.startsWith(u8, source, "https://raw.githubusercontent.com/")) {
+    var source = requested;
+    if (std.mem.eql(u8, requested, registry_url)) {
+        if (offline) return error.OfflineRegistryNeedsLocalFile;
+        const fetched = try registry_lookup.fetchPublic(a, downloadForResolve);
+        if (!std.mem.eql(u8, fetched.source, requested)) std.debug.print("labelle: {s} is not published (HTTP 404); reading {s}\n", .{ requested, fetched.source });
+        source = fetched.source;
+        metadata = fetched.bytes;
+    } else if (std.mem.startsWith(u8, source, "https://raw.githubusercontent.com/")) {
         if (offline) return error.OfflineRegistryNeedsLocalFile;
         metadata = try registry_lookup.download(a, source, registry_lookup.Limits.resolve);
     } else {

@@ -260,20 +260,31 @@ with tempfile.TemporaryDirectory(prefix="labelle-targets-") as temp:
         served = base / "registry-served.json"
         requests = base / "registry-requests.log"
         shim = shim_dir / "curl"
+        # The CLI asks for the HTTP status with `--write-out`; the shim
+        # honours it like curl. While `no_v3` exists, providers.v3.json
+        # answers 404 (as before the registry published it).
+        no_v3 = base / "registry-no-v3"
         shim.write_text(f"""#!{sys.executable}
-import sys
+import os, sys
 url = sys.argv[-1]
+write_out = sys.argv[sys.argv.index("--write-out") + 1]
 with open({str(requests)!r}, "a") as log:
     log.write(url + "\\n")
+if url.endswith("/providers.v3.json") and os.path.exists({str(no_v3)!r}):
+    sys.stderr.write("curl: (56) The requested URL returned error: 404\\n")
+    sys.stdout.write(write_out.replace("%{{http_code}}", "404"))
+    sys.exit(56)
 try:
     data = open({str(served)!r}).read()
 except FileNotFoundError:
     sys.stderr.write("curl: (6) Could not resolve host\\n")
+    sys.stdout.write(write_out.replace("%{{http_code}}", "000"))
     sys.exit(6)
-sys.stdout.write(data)
+sys.stdout.write(data + write_out.replace("%{{http_code}}", "200"))
 """)
         shim.chmod(0o755)
-        registry_url = "https://raw.githubusercontent.com/labelle-toolkit/labelle-registry/main/providers.json"
+        registry_url = "https://raw.githubusercontent.com/labelle-toolkit/labelle-registry/main/providers.v3.json"
+        legacy_registry_url = "https://raw.githubusercontent.com/labelle-toolkit/labelle-registry/main/providers.json"
 
         def release(version, target="probe-far"):
             return {"package": "fixture-owner", "repo": "example/fixture-owner", "version": version,
@@ -288,7 +299,8 @@ sys.stdout.write(data)
             before = requests.read_text().splitlines() if requests.exists() else []
             refused = run("build", f"--platform={target}", code=1, extra_env=extra)
             after = requests.read_text().splitlines() if requests.exists() else []
-            assert after[len(before):] == ([registry_url] if requested else []), (target, before, after)
+            expected = requested if isinstance(requested, list) else ([registry_url] if requested else [])
+            assert after[len(before):] == expected, (target, before, after)
             assert NO_PROVIDER.format(t=target) in refused.stderr, refused.stderr
             for step in ("labelle providers resolve ", "labelle providers resolve --accept", "labelle providers fetch",
                          "docs/migrating-to-2.0.md"):
@@ -307,6 +319,11 @@ sys.stdout.write(data)
         assert '.{ .name = "fixture-owner", .repo = "github.com/example/fixture-owner", .version = "0.10.0" },' in err, err
         assert generic not in err and "0.11.0" not in err, err
         assert "0.11.0, is a candidate" in lookup("probe-later", online, True)
+        # providers.v3.json not published (HTTP 404): providers.json answers.
+        no_v3.write_text("")
+        err = lookup("probe-far", online, [registry_url, legacy_registry_url])
+        assert "0.10.0, is a candidate" in err, err
+        no_v3.unlink()
         # Reached, but nobody declares the target: generic steps.
         err = lookup("probe-nowhere", online, True)
         assert "(the provider registry lists no package for this target)" in err and generic in err, err
