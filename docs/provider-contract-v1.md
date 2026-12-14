@@ -235,8 +235,9 @@ Move the former platform-specific settings into these files in the platform migr
 ## 4. GitHub manifest and project integrity lock
 
 The agreed registry is a GitHub repository, `labelle-toolkit/labelle-registry`,
-containing `providers.json`. Read it directly from raw GitHub or from a local
-checkout. There is no R2 endpoint, publication service or generated snapshot.
+containing the registry documents described below. Read it directly from raw
+GitHub or from a local checkout. There is no R2 endpoint, publication service
+or generated snapshot.
 This replaces the earlier proposed index/global-lock schema.
 
 The public registry publishes the same releases in two documents on `main`:
@@ -281,12 +282,13 @@ shape plus a required `registry` key, the registry source that accept read
 ```json
 {
   "schema_version": 2,
-  "registry": "https://raw.githubusercontent.com/labelle-toolkit/labelle-registry/main/providers.json",
+  "registry": "https://raw.githubusercontent.com/labelle-toolkit/labelle-registry/main/providers.v3.json",
   "providers": [ ... ]
 }
 ```
 
-`registry` is the source as given for a URL, and for a local `providers.json`
+`registry` is the URL that was read (for the default source, `providers.json`
+after the HTTP 404 fallback above), and for a local `providers.json`
 its path relative to the project root with `/` separators (absolute only when
 no relative path exists, such as another Windows drive), so a committed lock
 names no machine's home directory. It is one printable line. A schema-1 lock
