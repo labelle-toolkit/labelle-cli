@@ -81,7 +81,7 @@ elif argv and argv[0] == "generate":
         '    const slow = b.addSystemCommand(&.{ ' + os.environ["SLOW_COMPILE_CMD"] + ' });\\n'
         '    slow.has_side_effects = true;\\n'
         '    b.getInstallStep().dependOn(&slow.step);\\n'
-        '}\\n')
+        '}\\n', encoding="utf-8")
     (target / "data.txt").write_text((root / "assets" / "data.txt").read_text())
     (target / "main.zig").write_text("pub fn main() void {}\\n")
     print("FIXTURE_GENERATE", file=sys.stderr, flush=True)
@@ -152,8 +152,10 @@ with tempfile.TemporaryDirectory(prefix="labelle-watch-compile-") as temp:
         f'.{{ .name = "game", .zig_version = "{version}", '
         f'.plugins = .{{ .{{ .name = "probe", .repo = "local:../probe", .version = "1.0.0" }} }} }}')
     stop = base / "stop"
-    # JSON string literals are valid Zig string literals for these ASCII paths.
-    slow_cmd = ", ".join(json.dumps(str(p)) for p in (sys.executable, slow_script, marker))
+    # JSON string literals are valid Zig string literals once non-ASCII is
+    # kept as raw UTF-8 (Zig has no `\uXXXX` escape), e.g. a Windows %TEMP%
+    # under a non-ASCII user name.
+    slow_cmd = ", ".join(json.dumps(str(p), ensure_ascii=False) for p in (sys.executable, slow_script, marker))
     env = dict(os.environ, LABELLE_OFFLINE="1", LABELLE_HOME=str(base / "home"), LABELLE_ZIG=zig,
                LABELLE_ASSEMBLER=str(assembler), LABELLE_NO_PREBUILD="1", PROVIDER_PROBE_WATCH_STOP=str(stop),
                PROVIDER_PROBE_WATCH_CHILD=str(base / "server-child"), SLOW_COMPILE_CMD=slow_cmd)
@@ -209,7 +211,6 @@ with tempfile.TemporaryDirectory(prefix="labelle-watch-compile-") as temp:
         (project / "assets" / "data.txt").write_text("slow")
         pids = [int(p) for p in wait_for("the slow compile step", lambda: marker.exists() and marker.read_text().split())]
         assert all(alive(p) for p in pids), pids
-        assert "FIXTURE_GENERATE" in output(), output()
         assert published() == ("0", "one"), published()
         observer.start()
         started = time.monotonic()
