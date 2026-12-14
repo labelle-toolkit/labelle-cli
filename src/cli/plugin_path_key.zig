@@ -42,7 +42,9 @@ pub fn firstBadByte(segment: []const u8, os: std.Target.Os.Tag) ?u8 {
 /// Device names Win32 reserves in every directory, matched case-insensitively
 /// against a component's stem (the part before its first `.`, trailing
 /// spaces dropped): `nul.txt` and `Con .tar.gz` are the devices too.
-/// `COM`/`LPT` plus one digit (or a superscript ¹²³) are checked in code.
+/// `COM`/`LPT` plus one digit 1-9 (or a superscript ¹²³) are checked in
+/// code; `COM0`/`LPT0` are ordinary names (Microsoft's "Naming Files,
+/// Paths, and Namespaces" lists only 1-9).
 const windows_reserved = [_][]const u8{ "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$" };
 
 fn isWindowsReservedStem(stem: []const u8) bool {
@@ -52,7 +54,7 @@ fn isWindowsReservedStem(stem: []const u8) bool {
     if (stem.len < 4) return false;
     if (!std.ascii.eqlIgnoreCase(stem[0..3], "COM") and !std.ascii.eqlIgnoreCase(stem[0..3], "LPT")) return false;
     const n = stem[3..];
-    if (n.len == 1 and std.ascii.isDigit(n[0])) return true;
+    if (n.len == 1 and n[0] >= '1' and n[0] <= '9') return true;
     return std.mem.eql(u8, n, "¹") or std.mem.eql(u8, n, "²") or std.mem.eql(u8, n, "³");
 }
 
@@ -282,6 +284,10 @@ test "plugin_path_key: firstBadComponent — reserved device names and trailing 
         .{ .s = "CONSOLE", .bad = null },
         .{ .s = "github.com/acme/console.log", .bad = null },
         .{ .s = "COM10", .bad = null },
+        .{ .s = "COM0", .bad = null },
+        .{ .s = "lpt0", .bad = null },
+        .{ .s = "github.com/acme/LPT0.txt", .bad = null },
+        .{ .s = "com0.tar.gz/x", .bad = null },
         .{ .s = "COM", .bad = null },
         .{ .s = "LPTX", .bad = null },
         .{ .s = "acme/nullable", .bad = null },
