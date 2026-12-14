@@ -296,18 +296,32 @@ with tempfile.TemporaryDirectory(prefix="labelle-watch-") as temp:
         status_before = json.loads(status_file.read_bytes())
         assert status_before["phase"] == "run", status_before
         status_seen = []
+        watcher_failed = []
         refused_done = threading.Event()
 
-        def watch_status():
-            while True:
-                last = refused_done.is_set()
+        def read_status():
+            # The writer renames over the file atomically, so a read never
+            # sees a torn record (ValueError fails at once). On Windows an
+            # open or read can still fail while the rename replaces the
+            # file; retry that before calling the file unreadable.
+            for _ in range(100):
                 try:
-                    status_seen.append(json.loads(status_file.read_bytes()))
-                except (OSError, ValueError) as err:  # the rename is atomic: neither should happen
-                    status_seen.append({"unreadable": repr(err)})
-                if last:
-                    return
-                time.sleep(0.005)
+                    return json.loads(status_file.read_bytes())
+                except OSError as err:
+                    failure = err
+                    time.sleep(0.005)
+            return {"unreadable": repr(failure)}
+
+        def watch_status():
+            try:
+                while True:
+                    last = refused_done.is_set()
+                    status_seen.append(read_status())
+                    if last:
+                        return
+                    time.sleep(0.005)
+            except BaseException as err:
+                watcher_failed.append(err)
 
         status_watcher = threading.Thread(target=watch_status)
         status_watcher.start()
@@ -323,8 +337,12 @@ with tempfile.TemporaryDirectory(prefix="labelle-watch-") as temp:
         assert "another watch session (pid" in second.stderr, second.stderr
         assert not prebuild_marker.exists(), "the refused session ran its prebuild step"
         assert "FIXTURE_INSTALL_DONE" not in second.stderr and "FIXTURE_GENERATE" not in second.stderr, second.stderr
+        assert not watcher_failed, watcher_failed
+        # The watcher always reads once more after the refused session exits.
+        assert status_seen, "the status watcher read nothing"
         elapsed = status_before["elapsed_ms"]
         for record in status_seen:
+            assert "unreadable" not in record, ("the status file stayed unreadable while the refused session ran", record)
             assert record.get("phase") == "run" and record.get("detail") == status_before["detail"] \
                 and record.get("elapsed_ms", -1) >= elapsed, ("the refused session wrote the status file", status_before, record)
             elapsed = record["elapsed_ms"]
