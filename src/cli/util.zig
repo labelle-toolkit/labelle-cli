@@ -132,11 +132,13 @@ pub fn parseVersion(version: []const u8) u32 {
             part_idx += 1;
             if (part_idx >= 3) break;
         } else if (c >= '0' and c <= '9') {
-            parts[part_idx] = parts[part_idx] * 10 + (c - '0');
+            // Saturating, like `compatibility.parseVersion` (cli#531): an
+            // engine pin can be a commit SHA, and this must not trap on it.
+            parts[part_idx] = parts[part_idx] *| 10 +| (c - '0');
         }
     }
 
-    return parts[0] * 1_000_000 + parts[1] * 1_000 + parts[2];
+    return parts[0] *| 1_000_000 +| parts[1] *| 1_000 +| parts[2];
 }
 
 /// Check if a PATH string contains a specific directory as an exact segment.
@@ -278,3 +280,11 @@ pub const SanitizeExeName = struct {
         try std.testing.expectEqualStrings("game", got);
     }
 };
+
+test "parseVersion never traps on a commit SHA or an oversized major (cli#531)" {
+    // `zig_toolchain.zigVersionForEngine` feeds the engine pin straight in.
+    try std.testing.expectEqual(std.math.maxInt(u32), parseVersion("97b146a1c59c57c4088d911671e289ba880a2fae"));
+    // Major above 4294 used to overflow in the final `major * 1_000_000`.
+    try std.testing.expectEqual(std.math.maxInt(u32), parseVersion("5000.0.0"));
+    try std.testing.expectEqual(@as(u32, 1_002_003), parseVersion("1.2.3"));
+}
