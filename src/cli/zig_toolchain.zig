@@ -320,12 +320,28 @@ pub fn resolveZig(allocator: std.mem.Allocator, project_dir: []const u8) ![]u8 {
     const resolved = try resolveRequiredVersion(allocator, project_dir);
     defer allocator.free(resolved.version);
 
-    const bin_path = try zig_cache.binaryPath(allocator, resolved.version);
+    return resolveManaged(allocator, resolved.version, ensureInstalled);
+}
+
+/// The managed-cache leg of `resolveZig`: return the cached binary for
+/// `version`, installing it with `install` on a miss. `install` is a parameter
+/// only so tests can make provisioning fail without a network (cli#523).
+/// Caller owns the returned slice.
+fn resolveManaged(
+    allocator: std.mem.Allocator,
+    version: []const u8,
+    comptime install: fn (std.mem.Allocator, []const u8) anyerror!void,
+) ![]u8 {
+    const bin_path = try zig_cache.binaryPath(allocator, version);
+    // The ONLY free of `bin_path` on an error path. The branches below must
+    // not free it themselves: they used to, and the errdefer then freed it a
+    // second time, so a failed download aborted with "Double free detected"
+    // instead of printing the help below (cli#523).
     errdefer allocator.free(bin_path);
 
     std.Io.Dir.cwd().access(config.globalIo(), bin_path, .{}) catch |err| switch (err) {
         error.FileNotFound => {
-            ensureInstalled(allocator, resolved.version) catch |dl_err| {
+            install(allocator, version) catch |dl_err| {
                 std.debug.print(
                     \\
                     \\labelle: could not provision Zig {s}.
@@ -334,15 +350,11 @@ pub fn resolveZig(allocator: std.mem.Allocator, project_dir: []const u8) ![]u8 {
                     \\    - run: labelle install zig {s}
                     \\    - pin a different zig_version in project.labelle
                     \\
-                , .{ resolved.version, resolved.version });
-                allocator.free(bin_path);
+                , .{ version, version });
                 return dl_err;
             };
         },
-        else => {
-            allocator.free(bin_path);
-            return err;
-        },
+        else => return err,
     };
     return bin_path;
 }
@@ -1070,6 +1082,34 @@ test "resolveZig: --zig flag override returns the path verbatim; env wins over f
     defer alloc.free(p);
     // No LABELLE_ZIG in the test environ, so the flag wins.
     try testing.expectEqualStrings("/opt/custom/zig", p);
+}
+
+test "resolveManaged: a failed Zig install returns its error and frees bin_path once (cli#523)" {
+    // std.testing.allocator fails the test on a double free or a leak, so
+    // this pins both halves of the bug: the provisioning-failure branch used
+    // to free `bin_path` and then let the errdefer free it again.
+    const alloc = testing.allocator;
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const base = try tmpBase(&tmp, &buf);
+    // An empty cache root: the binary is missing, so the install branch runs.
+    asm_cache.setCacheRootOverride(base);
+    defer asm_cache.clearCacheRootOverride();
+
+    const Failing = struct {
+        var calls: usize = 0;
+        fn install(_: std.mem.Allocator, _: []const u8) anyerror!void {
+            calls += 1;
+            return error.ZigDownloadFailed;
+        }
+    };
+    Failing.calls = 0;
+
+    try testing.expectError(error.ZigDownloadFailed, resolveManaged(alloc, "0.0.0-test", Failing.install));
+    // The provisioning-failure branch ran, not some earlier error path.
+    try testing.expectEqual(@as(usize, 1), Failing.calls);
 }
 
 test "the pinned minisign public key parses to 42 bytes with algo 'Ed'" {
