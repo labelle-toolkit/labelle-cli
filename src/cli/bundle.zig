@@ -397,31 +397,33 @@ pub fn validateBuildNumber(s: []const u8) BuildNumberError!void {
     }
 }
 
-/// The `CFBundleVersion` actually written: `labelle bundle --build-number
-/// <n>` (`flag`) when given, else the derived rule in `buildVersion` on
-/// the project's `.version`. An explicit value is validated
-/// (`validateBuildNumber`) and passed through verbatim — it is the
-/// caller's counter, not ours — and a bad one is an error naming its
-/// source, not a silent fall-through to the derived rule that would
-/// upload the wrong build number.
-///
-/// A `.build_number` field in `project.labelle` deliberately does NOT
-/// exist yet (Codex on #367): the pinned standalone assembler parses the
-/// manifest strictly and runs BEFORE packaging, so setting it would break
-/// generate/build/run for that project. It returns as the middle
-/// precedence level once labelle-assembler#686 ships and the CLI's
-/// assembler pin requires that version. Caller owns the slice.
+/// The `CFBundleVersion` actually written, by precedence: `labelle bundle
+/// --build-number <n>` (`flag`), then `.build_number` in `project.labelle`
+/// (`project`; `""` counts as unset, like `.app_icon`), then the derived
+/// rule in `buildVersion` on the project's `.version`. An explicit value
+/// is validated (`validateBuildNumber`) and passed through verbatim — it
+/// is the caller's counter, not ours — and a bad one is an error naming
+/// its source, not a silent fall-through to the derived rule that would
+/// upload the wrong build number. A valid flag wins even over an invalid
+/// project field, which is then never read. Caller owns the slice.
 pub fn resolveBuildVersion(
     allocator: std.mem.Allocator,
     version: []const u8,
+    project: ?[]const u8,
     flag: ?[]const u8,
 ) ![]u8 {
-    const n = flag orelse return buildVersion(allocator, version);
-    validateBuildNumber(n) catch |err| {
-        printInvalidBuildNumber("--build-number", n, err);
+    const chosen: struct { value: []const u8, source: []const u8 } = blk: {
+        if (flag) |n| break :blk .{ .value = n, .source = "--build-number" };
+        if (project) |n| {
+            if (n.len > 0) break :blk .{ .value = n, .source = "project.labelle .build_number" };
+        }
+        return buildVersion(allocator, version);
+    };
+    validateBuildNumber(chosen.value) catch |err| {
+        printInvalidBuildNumber(chosen.source, chosen.value, err);
         return err;
     };
-    return allocator.dupe(u8, n);
+    return allocator.dupe(u8, chosen.value);
 }
 
 /// The one diagnostic for a rejected explicit build number, shared by the
@@ -1361,8 +1363,9 @@ pub const Overrides = struct {
     /// the project dir — see `resolveOutputDir`.
     output: ?[]const u8 = null,
     /// `--build-number <n>` (cli#363): the `CFBundleVersion` to write,
-    /// already validated by the parser. `null` = the derived rule on
-    /// `.version` — see `resolveBuildVersion`.
+    /// already validated by the parser. `null` defers to `.build_number`
+    /// in project.labelle, then to the derived rule on `.version` — see
+    /// `resolveBuildVersion`.
     build_number: ?[]const u8 = null,
     /// Directory with redistributable ffmpeg and ffprobe executables.
     video_tools: ?[]const u8 = null,
@@ -1469,11 +1472,12 @@ pub fn createFromBuild(
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
 
-    // 0. Build number (cli#363). Resolved before anything else so a bad
-    //    value fails here, before anything is written — the parser already
-    //    validated the flag, so this is a belt-and-braces re-check for
-    //    callers that bypass `parseBundleArgs`.
-    const build_ver = try resolveBuildVersion(allocator, cfg.version, overrides.build_number);
+    // 0. Build number (cli#363, #547). Resolved before anything else so a
+    //    bad value fails here, before anything is written. The parser
+    //    already validated the flag, so this mostly guards the
+    //    `.build_number` project field (and callers that bypass
+    //    `parseBundleArgs`).
+    const build_ver = try resolveBuildVersion(allocator, cfg.version, cfg.build_number, overrides.build_number);
     defer allocator.free(build_ver);
 
     // 1. Icon (may legitimately be absent — older assembler, no default).
@@ -1909,27 +1913,43 @@ test "validateBuildNumber accepts 1-3 integer components with a positive first o
     }
 }
 
-test "resolveBuildVersion: --build-number beats the derived rule; a bad flag is an error, not a fall-through" {
+test "resolveBuildVersion: --build-number > .build_number > derived rule; a bad explicit value is an error, not a fall-through (cli#547)" {
     const a = testing.allocator;
-    const cases = [_]struct { version: []const u8, flag: ?[]const u8, want: []const u8 }{
-        .{ .version = "0.9.0", .flag = "42", .want = "42" },
-        .{ .version = "0.9.0", .flag = "1.2.3", .want = "1.2.3" },
-        .{ .version = "0.9.0", .flag = null, .want = "1.9.0" },
-        .{ .version = "1.0.0", .flag = null, .want = "2.0.0" },
+    const cases = [_]struct { version: []const u8, project: ?[]const u8, flag: ?[]const u8, want: []const u8 }{
+        .{ .version = "0.9.0", .project = null, .flag = "42", .want = "42" },
+        .{ .version = "0.9.0", .project = null, .flag = "1.2.3", .want = "1.2.3" },
+        .{ .version = "0.9.0", .project = null, .flag = null, .want = "1.9.0" },
+        .{ .version = "1.0.0", .project = null, .flag = null, .want = "2.0.0" },
+        // The project field beats the derived rule...
+        .{ .version = "0.9.0", .project = "7", .flag = null, .want = "7" },
+        .{ .version = "0.9.0", .project = "3.1.4", .flag = null, .want = "3.1.4" },
+        // ...the flag beats the project field...
+        .{ .version = "0.9.0", .project = "7", .flag = "42", .want = "42" },
+        // ...and a valid flag wins even when the field is invalid (never read).
+        .{ .version = "0.9.0", .project = "not-a-number", .flag = "42", .want = "42" },
+        // `""` is unset, like `.app_icon`: the derived rule applies.
+        .{ .version = "0.9.0", .project = "", .flag = null, .want = "1.9.0" },
     };
     for (cases) |c| {
-        const got = try resolveBuildVersion(a, c.version, c.flag);
+        const got = try resolveBuildVersion(a, c.version, c.project, c.flag);
         defer a.free(got);
         try testing.expectEqualStrings(c.want, got);
     }
     // A bad explicit value is an error (that would otherwise upload the
     // wrong build number), with the size limit reported as its own error.
-    try testing.expectError(error.InvalidBuildNumber, resolveBuildVersion(a, "0.9.0", "0"));
-    try testing.expectError(error.InvalidBuildNumber, resolveBuildVersion(a, "0.9.0", "abc"));
-    try testing.expectError(error.InvalidBuildNumber, resolveBuildVersion(a, "0.9.0", "1.2."));
-    try testing.expectError(error.InvalidBuildNumber, resolveBuildVersion(a, "0.9.0", "-1"));
-    try testing.expectError(error.BuildNumberTooLarge, resolveBuildVersion(a, "0.9.0", "10000"));
-    try testing.expectError(error.BuildNumberTooLarge, resolveBuildVersion(a, "0.9.0", "1.100"));
+    try testing.expectError(error.InvalidBuildNumber, resolveBuildVersion(a, "0.9.0", null, "0"));
+    try testing.expectError(error.InvalidBuildNumber, resolveBuildVersion(a, "0.9.0", null, "abc"));
+    try testing.expectError(error.InvalidBuildNumber, resolveBuildVersion(a, "0.9.0", null, "1.2."));
+    try testing.expectError(error.InvalidBuildNumber, resolveBuildVersion(a, "0.9.0", null, "-1"));
+    try testing.expectError(error.BuildNumberTooLarge, resolveBuildVersion(a, "0.9.0", null, "10000"));
+    try testing.expectError(error.BuildNumberTooLarge, resolveBuildVersion(a, "0.9.0", null, "1.100"));
+    // Same checks for the project field: no fall-through to the derived rule.
+    try testing.expectError(error.InvalidBuildNumber, resolveBuildVersion(a, "0.9.0", "0", null));
+    try testing.expectError(error.InvalidBuildNumber, resolveBuildVersion(a, "0.9.0", "1..2", null));
+    try testing.expectError(error.InvalidBuildNumber, resolveBuildVersion(a, "0.9.0", "1.2.3.4", null));
+    try testing.expectError(error.InvalidBuildNumber, resolveBuildVersion(a, "0.9.0", " 42", null));
+    try testing.expectError(error.BuildNumberTooLarge, resolveBuildVersion(a, "0.9.0", "10000", null));
+    try testing.expectError(error.BuildNumberTooLarge, resolveBuildVersion(a, "0.9.0", "1.2.100", null));
 }
 
 test "sanitizePlistString drops XML-forbidden code points and rejects invalid UTF-8" {
@@ -3278,6 +3298,31 @@ test "createFromBuild: --build-number beats the derived rule (cli#363)" {
     try testing.expect(std.mem.indexOf(u8, plist, "<key>CFBundleVersion</key>\n    <string>42</string>") != null);
 }
 
+test "createFromBuild: .build_number in project.labelle beats the derived rule, --build-number beats it (cli#547)" {
+    const a = testing.allocator;
+    const io = config.globalIo();
+    const cwd = std.Io.Dir.cwd();
+    const work = ".zig-cache/bundle-build-number-field";
+    defer cwd.deleteTree(io, work) catch {};
+    const cfg = project_config.ProjectConfig{ .name = "my_game", .title = "My Game", .version = "0.9.0", .build_number = "7" };
+    {
+        var bundle: []u8 = undefined;
+        const plist = try plistFor(a, work, cfg, .{}, &bundle);
+        defer a.free(plist);
+        defer a.free(bundle);
+        try testing.expect(std.mem.indexOf(u8, plist, "<key>CFBundleShortVersionString</key>\n    <string>0.9.0</string>") != null);
+        try testing.expect(std.mem.indexOf(u8, plist, "<key>CFBundleVersion</key>\n    <string>7</string>") != null);
+    }
+    cwd.deleteTree(io, work) catch {};
+    {
+        var bundle: []u8 = undefined;
+        const plist = try plistFor(a, work, cfg, .{ .build_number = "42" }, &bundle);
+        defer a.free(plist);
+        defer a.free(bundle);
+        try testing.expect(std.mem.indexOf(u8, plist, "<key>CFBundleVersion</key>\n    <string>42</string>") != null);
+    }
+}
+
 test "createFromBuild: a .version past Apple's digit limits is clamped, not written invalid (cli#363)" {
     const a = testing.allocator;
     const io = config.globalIo();
@@ -3293,7 +3338,7 @@ test "createFromBuild: a .version past Apple's digit limits is clamped, not writ
     try testing.expect(std.mem.indexOf(u8, plist, "<key>CFBundleVersion</key>\n    <string>1.99.3</string>") != null);
 }
 
-test "createFromBuild re-checks a --build-number that bypassed the parser, before writing anything (cli#363)" {
+test "createFromBuild re-checks a --build-number that bypassed the parser and a bad .build_number, before writing anything (cli#363, #547)" {
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
@@ -3306,6 +3351,11 @@ test "createFromBuild re-checks a --build-number that bypassed the parser, befor
     const cfg = project_config.ProjectConfig{ .name = "my_game", .title = "My Game" };
     try testing.expectError(error.InvalidBuildNumber, createFromBuild(a, work, target, cfg, .{ .build_number = "1.2." }));
     try testing.expectError(error.BuildNumberTooLarge, createFromBuild(a, work, target, cfg, .{ .build_number = "10000" }));
+    // A bad `.build_number` in project.labelle fails the same way (cli#547).
+    const bad_field = project_config.ProjectConfig{ .name = "my_game", .title = "My Game", .build_number = "1.x" };
+    try testing.expectError(error.InvalidBuildNumber, createFromBuild(a, work, target, bad_field, .{}));
+    const big_field = project_config.ProjectConfig{ .name = "my_game", .title = "My Game", .build_number = "1.100" };
+    try testing.expectError(error.BuildNumberTooLarge, createFromBuild(a, work, target, big_field, .{}));
 
     const bundle = try std.fs.path.join(a, &.{ target, "zig-out", "bundle", "desktop", "My Game.app" });
     defer a.free(bundle);

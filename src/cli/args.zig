@@ -134,8 +134,9 @@ pub const ParsedArgs = struct {
     /// `LABELLE_ALLOW_OLDER_CLI=1` env form.
     allow_older_cli: bool = false,
     // `labelle bundle --build-number <n>` (cli#363): pins `CFBundleVersion`.
-    // Already validated by the parser; `null` = derived from `.version` —
-    // see `bundle.resolveBuildVersion`.
+    // Already validated by the parser; `null` defers to `.build_number` in
+    // project.labelle, then the rule derived from `.version` — see
+    // `bundle.resolveBuildVersion`.
     bundle_build_number: ?[]const u8 = null,
     bundle_video_tools: ?[]const u8 = null,
 };
