@@ -232,7 +232,7 @@ pub fn run(allocator: std.mem.Allocator, parsed_args: ParsedArgs) !u8 {
 
     // One event source, three access modes: NDJSON on stdout
     // (`--progress=json`), the atomically-rewritten status file (all
-    // modes; read by `labelle status` + studio), and a live indicator on
+    // modes; read by `labelle status` + tools), and a live indicator on
     // stderr (default human mode — a TTY-only spinner while `zig build`
     // runs, "still working" heartbeat lines while the assembler child
     // owns stderr during resolve/generate, cli#321). Enabled for the

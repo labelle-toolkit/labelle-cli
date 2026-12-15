@@ -50,7 +50,7 @@ Everything that needs a foreign SDK or toolchain (android, ios, web/emsdk), a st
 
 ### Default packages
 
-As with Rails' default gems, `labelle init` adds **`labelle-web`** to every new project. It is still a separately versioned package, and a desktop-only game can drop it. labelle-studio's web preview depends on `labelle-web` explicitly and builds through `labelle build --platform=wasm`.
+As with Rails' default gems, `labelle init` adds **`labelle-web`** to every new project. It is still a separately versioned package, and a desktop-only game can drop it.
 
 **The CLI does not know this name.** The default set is data, not code:
 - the package index publishes a `defaults` list of exact releases (registry schema 2, [contract §4](provider-contract-v1.md#registry-schema-2-ownership-tables-and-defaults)), and `labelle init` *proposes* them;

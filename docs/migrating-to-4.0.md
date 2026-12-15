@@ -14,7 +14,7 @@ hard-code now comes from two places:
   Windows from the `sdl2` provider in
   [labelle-sdl](https://github.com/labelle-toolkit/labelle-sdl).
 
-A `desktop` project on bgfx, raylib or sokol with `.gamepad = .none`, pinned
+A `desktop` project on bgfx or raylib with `.gamepad = .none`, pinned
 to assembler 0.118.0 or newer, needs no edit.
 
 ## Checklist
@@ -41,7 +41,11 @@ backend (`labelle-assembler upgrade backend`). If the assembler refuses,
 
 ## 2. iOS: add labelle-ios
 
-The core `labelle ios` command, the simulator launch and the forced sokol
+> labelle-ios and the sokol backend were removed later ([Epic
+> labelle-assembler#913](https://github.com/labelle-toolkit/labelle-assembler/issues/913)).
+> This section is kept for projects still on 4.x pins.
+
+The core `labelle ios` command, the simulator launch and the forced iOS
 backend are gone. The `ios` target belongs to the labelle-ios provider:
 
 ```zig
@@ -53,9 +57,8 @@ backend are gone. The `ios` target belongs to the labelle-ios provider:
 Then use the normal commands: `labelle build|run|bundle --platform=ios`.
 
 - `labelle ios …` is now an unknown command.
-- The backend is no longer switched to sokol behind your back. Set
-  `.backend = .sokol` (or a `.backend_package` whose manifest supports iOS)
-  yourself; `describe` refuses an unsupported pair with its reason.
+- The backend is no longer switched behind your back. Set a
+  `.backend_package` whose manifest supports iOS yourself; `describe` refuses an unsupported pair with its reason.
 - iOS targets generate into `.labelle/<backend>_ios`.
 - A leftover `.ios = .{ … }` block in `project.labelle` still parses and is
   ignored. labelle-ios reads its settings from `providers/ios.json`.

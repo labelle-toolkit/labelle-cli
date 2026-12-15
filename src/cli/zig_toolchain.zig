@@ -1,6 +1,6 @@
 //! Managed Zig-toolchain resolver — the sibling of `assembler.zig`.
 //!
-//! Part of labelle-studio#25 (SUB1, labelle-cli#279). The CLI owns the Zig
+//! Part of labelle-cli#279. The CLI owns the Zig
 //! toolchain the way it already owns `labelle-assembler`: read the required
 //! version from the project, resolve it to a per-version cache under
 //! `~/.labelle/`, download + **verify** + extract it if absent, and point
@@ -58,10 +58,9 @@ pub const DEFAULT_ZIG_VERSION = "0.17.1";
 // them apart. Only the default version is ever seeded; any other pinned
 // version still downloads + verifies via the network path.
 
-/// Env var the studio (SUB3/#26) sets to the absolute path of the bundled Zig
-/// seed archive it ships as an installer resource. The PRIMARY seed mechanism
-/// — the CLI does not hardcode the studio's bundle layout, it just consumes the
-/// archive this points at.
+/// Env var an installer or bundling app sets to the absolute path of a bundled
+/// Zig seed archive. The PRIMARY seed mechanism — the CLI does not hardcode any
+/// bundle layout, it just consumes the archive this points at.
 pub const SEED_ENV = "LABELLE_ZIG_SEED";
 
 /// Optional env var: absolute path to a minisign signature for the seed
@@ -351,7 +350,7 @@ pub fn resolveZig(allocator: std.mem.Allocator, project_dir: []const u8) ![]u8 {
 
 /// Locate a bundled seed archive for `version`, or null to fall through to the
 /// network download. Resolution order (exactly as the ticket specifies):
-///   1. `LABELLE_ZIG_SEED` env — absolute path to an archive (studio's hook).
+///   1. `LABELLE_ZIG_SEED` env — absolute path to an archive (installer hook).
 ///   2. `seeds/<zig-<arch>-<os>-<ver>.<ext>>` next to the CLI executable.
 ///   3. none → null.
 /// Caller owns the returned slice. This is the env/exe-reading shell; the pure
@@ -384,7 +383,7 @@ fn resolveSeedArchive(
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
 
-    // 1. LABELLE_ZIG_SEED — the studio's primary hook. Set-but-missing is a
+    // 1. LABELLE_ZIG_SEED — the primary installer hook. Set-but-missing is a
     //    misconfiguration; warn and fall through rather than failing (an
     //    offline default build can still succeed via the exe-adjacent seed).
     if (env_seed) |p| {

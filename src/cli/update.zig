@@ -74,7 +74,7 @@ fn fetchLatestCliVersion(allocator: std.mem.Allocator) ?[]u8 {
 
 /// `labelle update --check [--json]` (labelle-cli#276): report the running
 /// CLI version vs the newest published release WITHOUT installing anything.
-/// Emits `{ "cli": {...}, "packages": [] }` under `--json` (studio#7) or a
+/// Emits `{ "cli": {...}, "packages": [] }` under `--json` or a
 /// human line otherwise. Exits 2 when an update is available, else 0.
 fn cmdUpdateCheck(allocator: std.mem.Allocator, version_arg: ?[]const u8, json: bool) !void {
     // `latest` is either an explicit version arg (borrowed from argv) or a
