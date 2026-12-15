@@ -395,6 +395,13 @@ pub const ProjectConfig = struct {
     /// `null` or `""` both mean "unset", like `.app_icon`. Precedence and
     /// validation live in `bundle.resolveBuildVersion`: `--build-number`,
     /// then this field, then the rule derived from `.version`.
+    ///
+    /// Desktop-only (cli#558): only the core macOS desktop packager reads
+    /// it. A provider target's `bundle` hooks never see it — their contract
+    /// `build_number` is the `--build-number` flag alone — because the
+    /// dotted `a.b.c` shape it accepts is the macOS one, and a provider
+    /// whose packaging needs a plain integer would reject a value that is
+    /// valid here, failing projects that are otherwise valid.
     build_number: ?[]const u8 = null,
     /// When true, the window is created hidden (headless CI).
     hidden: bool = false,
