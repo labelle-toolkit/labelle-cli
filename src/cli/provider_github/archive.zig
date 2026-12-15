@@ -114,7 +114,7 @@ pub fn validateTar(a: std.mem.Allocator, bytes: []const u8) !void {
             return error.NonAsciiProviderArchivePath;
         };
         if (hasReservedDeviceName(entry.name)) {
-            std.debug.print("provider archive entry '{s}' uses a Windows reserved device name (CON, PRN, AUX, NUL, COM1-9, LPT1-9, CONIN$, CONOUT$; any case, with or without extension)\n", .{entry.name});
+            std.debug.print("provider archive entry '{s}' uses a Windows reserved device name (CON, PRN, AUX, NUL, COM1-9, LPT1-9, CONIN$, CONOUT$; any case, with or without an extension, trailing spaces before the first '.' ignored)\n", .{entry.name});
             return error.ReservedProviderArchiveName;
         }
         const trimmed = std.mem.trimEnd(u8, entry.name, "/");
