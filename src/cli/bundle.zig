@@ -412,18 +412,31 @@ pub fn resolveBuildVersion(
     project: ?[]const u8,
     flag: ?[]const u8,
 ) ![]u8 {
+    const chosen = (try checkExplicitBuildNumber(project, flag)) orelse
+        return buildVersion(allocator, version);
+    return allocator.dupe(u8, chosen);
+}
+
+/// The explicit build number `resolveBuildVersion` would write — the flag,
+/// else a non-empty `.build_number` — validated, with the diagnostic
+/// naming its source on failure; `null` when neither is set (the derived
+/// rule applies). Allocation-free, so the pipeline runs it before the
+/// generate + build of a core `labelle bundle` (cli#547): a bad project
+/// field then fails up front, as a bad `--build-number` already does in
+/// the arg parser, instead of after a multi-minute build.
+pub fn checkExplicitBuildNumber(project: ?[]const u8, flag: ?[]const u8) BuildNumberError!?[]const u8 {
     const chosen: struct { value: []const u8, source: []const u8 } = blk: {
         if (flag) |n| break :blk .{ .value = n, .source = "--build-number" };
         if (project) |n| {
             if (n.len > 0) break :blk .{ .value = n, .source = "project.labelle .build_number" };
         }
-        return buildVersion(allocator, version);
+        return null;
     };
     validateBuildNumber(chosen.value) catch |err| {
         printInvalidBuildNumber(chosen.source, chosen.value, err);
         return err;
     };
-    return allocator.dupe(u8, chosen.value);
+    return chosen.value;
 }
 
 /// The one diagnostic for a rejected explicit build number, shared by the
@@ -1950,6 +1963,17 @@ test "resolveBuildVersion: --build-number > .build_number > derived rule; a bad 
     try testing.expectError(error.InvalidBuildNumber, resolveBuildVersion(a, "0.9.0", " 42", null));
     try testing.expectError(error.BuildNumberTooLarge, resolveBuildVersion(a, "0.9.0", "10000", null));
     try testing.expectError(error.BuildNumberTooLarge, resolveBuildVersion(a, "0.9.0", "1.2.100", null));
+}
+
+test "checkExplicitBuildNumber: the value resolveBuildVersion would pin, validated up front (cli#547)" {
+    try testing.expect((try checkExplicitBuildNumber(null, null)) == null);
+    try testing.expect((try checkExplicitBuildNumber("", null)) == null);
+    try testing.expectEqualStrings("7", (try checkExplicitBuildNumber("7", null)).?);
+    try testing.expectEqualStrings("42", (try checkExplicitBuildNumber("7", "42")).?);
+    // A valid flag shadows an invalid field, exactly as in resolveBuildVersion.
+    try testing.expectEqualStrings("42", (try checkExplicitBuildNumber("1.x", "42")).?);
+    try testing.expectError(error.InvalidBuildNumber, checkExplicitBuildNumber("1.x", null));
+    try testing.expectError(error.BuildNumberTooLarge, checkExplicitBuildNumber("1.100", null));
 }
 
 test "sanitizePlistString drops XML-forbidden code points and rejects invalid UTF-8" {
