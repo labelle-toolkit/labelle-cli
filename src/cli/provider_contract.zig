@@ -280,7 +280,9 @@ pub const Context = struct {
     progress: Progress,
     /// The build number `labelle bundle --build-number=N` was given, for the
     /// provider that packages the target (its `bundle` hooks); the core
-    /// packager stamps it itself. Optional on the wire (see above).
+    /// packager stamps it itself. Only the flag: `.build_number` in
+    /// `project.labelle` is desktop-only and never lands here (cli#558).
+    /// Optional on the wire (see above).
     build_number: ?[]const u8 = null,
     /// The generated target directory (`.labelle/<backend>_<target>/`) a
     /// hook's step works in, whatever `output_dir` is (a `bundle --output`
