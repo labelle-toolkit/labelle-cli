@@ -1,5 +1,6 @@
 //! Provider contract v1. Pure validation; does not resolve or execute packages.
 const std = @import("std");
+const path_key = @import("plugin_path_key.zig");
 
 /// The contract version this CLI implements: the newest wire it speaks.
 pub const version = "1.6.0";
@@ -560,13 +561,14 @@ pub fn identifier(value: []const u8) bool {
 
 /// Windows cannot create these names in any directory, case-insensitively
 /// and regardless of extension (`nul.zig` is still the NUL device), so a
-/// path component that is one extracts on Unix but fails on Windows.
+/// path component that is one extracts on Unix but fails on Windows. The
+/// stem (before the first `.`) loses its trailing spaces first, so
+/// `Con .tar.gz` is the CON device too, and `COM¹`-`COM³`/`LPT¹`-`LPT³`
+/// count. The stem rule is `plugin_path_key`'s, the mirror of the
+/// assembler's `path_key` (#550): one definition, not two that disagree.
 pub fn windowsReservedDeviceName(part: []const u8) bool {
     const stem = part[0 .. std.mem.indexOfScalar(u8, part, '.') orelse part.len];
-    for ([_][]const u8{ "con", "prn", "aux", "nul", "conin$", "conout$" }) |device| {
-        if (std.ascii.eqlIgnoreCase(stem, device)) return true;
-    }
-    return stem.len == 4 and (std.ascii.eqlIgnoreCase(stem[0..3], "com") or std.ascii.eqlIgnoreCase(stem[0..3], "lpt")) and stem[3] >= '1' and stem[3] <= '9';
+    return path_key.isWindowsReservedStem(std.mem.trimEnd(u8, stem, " "));
 }
 
 /// A target name: an identifier that can also name a directory on every
@@ -753,6 +755,34 @@ test "a target name is an identifier that is not a Windows reserved device name"
     }
     try std.testing.expect(!targetName("Probe"));
     try std.testing.expect(!targetName(""));
+}
+
+test "windowsReservedDeviceName: trailing spaces in the stem and superscript digits (#550)" {
+    const cases = [_]struct { s: []const u8, reserved: bool }{
+        .{ .s = "Con .tar.gz", .reserved = true },
+        .{ .s = "Con .zig", .reserved = true },
+        .{ .s = "nul  ", .reserved = true },
+        .{ .s = "aux .h", .reserved = true },
+        .{ .s = "COM¹", .reserved = true },
+        .{ .s = "com².txt", .reserved = true },
+        .{ .s = "LPT³ .zig", .reserved = true },
+        .{ .s = "lpt¹", .reserved = true },
+        .{ .s = " con", .reserved = false },
+        .{ .s = "con x.zig", .reserved = false },
+        .{ .s = "COM⁴", .reserved = false },
+        .{ .s = "COM¹¹", .reserved = false },
+        .{ .s = "COM0", .reserved = false },
+        .{ .s = "COM10", .reserved = false },
+        .{ .s = "LPT", .reserved = false },
+        .{ .s = "", .reserved = false },
+    };
+    for (cases) |c| {
+        try std.testing.expectEqual(c.reserved, windowsReservedDeviceName(c.s));
+        // Same answer as the plugin cache rule for one component on Windows
+        // (which also refuses a trailing space, for a reason of its own).
+        if (c.s.len > 0 and c.s[c.s.len - 1] != ' ')
+            try std.testing.expectEqual(c.reserved, path_key.firstBadComponent(c.s, .windows) != null);
+    }
 }
 
 test "build_number is optional on the wire and only for bundle hooks" {
