@@ -203,6 +203,11 @@ test "provider github: Windows reserved device names are rejected by their own r
     try std.testing.expectError(error.ReservedProviderArchiveName, validateTar(a, try testArchive(a, "src/conout$.zig")));
     // Directory components count too.
     try std.testing.expectError(error.ReservedProviderArchiveName, validateTar(a, try testArchive(a, "src/aux/a.zig")));
+    // Win32 drops the stem's trailing spaces, so `Con .zig` is CON (#550);
+    // a space inside the stem is an ordinary name.
+    try validateTar(a, try testArchive(a, "src/Con x.zig"));
+    try std.testing.expectError(error.ReservedProviderArchiveName, validateTar(a, try testArchive(a, "src/Con .zig")));
+    try std.testing.expectError(error.ReservedProviderArchiveName, validateTar(a, try testArchive(a, "src/nul  .tar.gz")));
 }
 
 fn testArchiveOf(a: std.mem.Allocator, paths: []const []const u8) ![]u8 {
