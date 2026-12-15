@@ -37,7 +37,7 @@ The backend and GUI library version independently. The bridge adapter is the onl
 | Category | Example | How it renders | Bridge needed? |
 |----------|---------|---------------|----------------|
 | **Render-interface** | Clay | Through the engine's `RenderInterface` | No — works with any backend automatically |
-| **Raw-backend** | ImGui, Nuklear | Direct access to backend rendering context | Yes — thin adapter per backend |
+| **Raw-backend** | ImGui | Direct access to backend rendering context | Yes — thin adapter per backend |
 
 Render-interface GUIs are fully portable. Raw-backend GUIs trade portability for power — they need a bridge per backend, but can use the full backend API (e.g., ImGui submitting its own draw commands through raylib).
 
@@ -104,7 +104,7 @@ Or via git URL for third-party plugins:
 
 ```zon
 .gui = .{
-    .url = "https://github.com/someone/labelle-nuklear/archive/v0.1.0.tar.gz",
+    .url = "https://github.com/someone/labelle-my-gui/archive/v0.1.0.tar.gz",
     .hash = "...",
 },
 ```
@@ -171,7 +171,7 @@ For published plugins, the game uses URL + hash:
 
 ```zon
 .gui = .{
-    .url = "https://github.com/someone/labelle-nuklear/archive/v0.1.0.tar.gz",
+    .url = "https://github.com/someone/labelle-my-gui/archive/v0.1.0.tar.gz",
     .hash = "...",
 },
 ```
@@ -207,39 +207,6 @@ Bridge adapters can live:
 - **In labelle-cli** (for first-party bridges shipped with the toolkit)
 
 The manifest points to bridge packages by coordinates (path, URL, or package name), so any arrangement works.
-
-### Example: Third-party Nuklear plugin
-
-A community member creates `labelle-nuklear` in their own repo:
-
-```
-labelle-nuklear/
-├── gui.labelle          # manifest
-├── build.zig
-├── build.zig.zon
-├── src/
-│   └── adapter.zig      # satisfies GuiInterface contract
-└── bridges/
-    └── raylib/
-        ├── build.zig
-        └── src/
-            └── bridge.zig  # thin glue: zig-nuklear + raylib
-```
-
-Games use it remotely:
-
-```zon
-.gui = .{
-    .url = "https://github.com/someone/labelle-nuklear/archive/v0.1.0.tar.gz",
-    .hash = "...",
-},
-```
-
-Or locally during development:
-
-```zon
-.gui = .{ .path = "../labelle-nuklear" },
-```
 
 ## Impact
 
