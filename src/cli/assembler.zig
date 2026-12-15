@@ -26,9 +26,13 @@ const std = @import("std");
 /// released-path smoke test in ci.yml (init with NO local overrides →
 /// generate → build) fails if this constant rots again.
 ///
-/// 0.128.0 is the first assembler release built with, and generating for,
-/// Zig 0.17.1 (core 3 / engine 5 / gfx 3); it pairs with `versions.zon`.
-pub const DEFAULT_ASSEMBLER_VERSION = "0.128.0";
+/// 0.128.0 was the first assembler release built with, and generating
+/// for, Zig 0.17.1 (core 3 / engine 5 / gfx 3); it pairs with
+/// `versions.zon`. 0.132.0 is the first that accepts `.build_number` in
+/// project.labelle (labelle-assembler#686), which the CLI reads for
+/// `labelle bundle` (cli#547); an older default would fail `generate` on
+/// a project that sets it.
+pub const DEFAULT_ASSEMBLER_VERSION = "0.132.0";
 const builtin = @import("builtin");
 const asm_cache = @import("asm_cache.zig");
 const compatibility = @import("compatibility.zig");
