@@ -352,10 +352,8 @@ with Flying Platform as the worked example, is
   The CLI's own packaging on `labelle build --platform=android`, the
   `.android` block it used to read (still accepted, and ignored, by the
   CLI's lenient parse; the assembler owns its strictness) and the
-  raylib-to-sokol fallback for Android are removed: the provider's
+  forced backend fallback for Android are removed: the provider's
   after-build hook packages the APK under `zig-out/apk/`.
-- labelle-studio's web preview builds through `labelle build
-  --platform=wasm` and must add and pin `labelle-web`.
 
 ## Verification
 

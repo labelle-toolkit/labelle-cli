@@ -95,7 +95,7 @@ Build each staging tree from the current inventory in a generator-owned director
 
 ## Backend and example migration
 
-Translate sokol manifest-template specifics into declarations before removing its template. Migrate bgfx's normal Android example and its standalone video-decode APK as distinct consumers. The latter must keep its specialized activity/native entry and diagnostic behavior; deleting its script without a working replacement loses test coverage.
+Migrate bgfx's normal Android example and its standalone video-decode APK as distinct consumers. The latter must keep its specialized activity/native entry and diagnostic behavior; deleting its script without a working replacement loses test coverage.
 
 After migration, backend repositories contain declarations and examples, not executable APK packaging policy or production manifest templates. Test fixture manifests may remain when clearly isolated from supported packaging paths.
 
@@ -104,14 +104,14 @@ After migration, backend repositories contain declarations and examples, not exe
 1. Document and test the existing direct-packager behavior with representative inventories.
 2. Extract the package-only contract and shared manifest/staging/reporting functions within the CLI. Preserve existing direct entry points.
 3. Adapt Studio and remove the generated Zig packaging step; update callers and add freshness, variant, and error-propagation coverage.
-4. Migrate sokol and both bgfx APK consumers, then retire duplicated scripts/templates once their replacements pass.
+4. Migrate both bgfx APK consumers, then retire duplicated scripts/templates once their replacements pass.
 5. Under #406, move the implementation to pinned `labelle-android` and generic dispatch. Existing projects must explicitly add the package and update their configuration and commands. No forwarding window, implicit provider injection, or legacy aliases.
 
 Consolidation does not wait for the runtime extraction or APK asset-loader migration, but its contract must accommodate both. Publish the replacement and migration instructions together. Consumers must update explicitly; old generated projects are not supported by the new entry points.
 
 ## Validation and acceptance
 
-For explicitly migrated Flying Platform with bgfx and a sokol example, exercise the direct and Gradle entry points in Debug and Release. Compare normalized archive inventories and manifest semantics, not whole signed-APK hashes: signing, ZIP metadata, and frontend-generated metadata may differ.
+For explicitly migrated Flying Platform with bgfx, exercise the direct and Gradle entry points in Debug and Release. Compare normalized archive inventories and manifest semantics, not whole signed-APK hashes: signing, ZIP metadata, and frontend-generated metadata may differ.
 
 Required checks:
 

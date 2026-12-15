@@ -118,7 +118,7 @@ pub const ParsedArgs = struct {
     // `human` (default; spinner during compile/link on TTY stderr, plus
     // slow "still working" heartbeat lines during resolve/generate on
     // stderr whether piped or not), `json`
-    // (NDJSON records on stdout for studio/CI), or `off`. The live status
+    // (NDJSON records on stdout for tools/CI), or `off`. The live status
     // file `.labelle/<target>/.build-progress.json` is written in every
     // mode (that's what `labelle status` reads).
     progress_mode: progress.Mode = .human,

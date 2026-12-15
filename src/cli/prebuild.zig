@@ -84,8 +84,8 @@
 //! `RELAY_ENV` forces the relay on any OS so the POSIX e2e can exercise it.
 //!
 //! Prebuild runs inside the existing `resolve` phase and emits no new
-//! record kind, so the progress schema is untouched (studio#28 consumes
-//! it; additive-only).
+//! record kind, so the progress schema is untouched (machine consumers
+//! rely on it; additive-only).
 
 const std = @import("std");
 const supervise = @import("supervise.zig");

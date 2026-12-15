@@ -573,8 +573,7 @@ pub const ZigProgressPacketDecodingSpec = @import("cli/zig_progress.zig").Packet
 pub const StatusFormatHumanSpec = status_mod.FormatHumanSpec;
 
 // Surface the doctor `--json` capability-report spec so `zspec.runAll(@This())`
-// walks into it — it pins the cross-repo contract with labelle-studio's
-// ToolchainGate (src/services/doctor.ts).
+// walks into it — it pins the machine-readable report's shape.
 pub const DoctorJsonReportSpec = doctor.JsonReportSpec;
 
 pub const PipelineCollectPrebuildIgnorePathsSpec = pipeline.CollectPrebuildIgnorePathsSpec;

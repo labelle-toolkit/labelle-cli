@@ -1,6 +1,6 @@
 //! Zig-toolchain cache-path resolution — the sibling of `asm_cache.zig`.
 //!
-//! Part of labelle-studio#25 (SUB1, labelle-cli#279): the CLI owns the Zig
+//! Part of labelle-cli#279: the CLI owns the Zig
 //! toolchain the same way it owns `labelle-assembler`. This module owns the
 //! *paths* under the shared `~/.labelle/` tree; the download/verify/extract
 //! flow lives in `zig_toolchain.zig` (mirroring the assembler split, where
@@ -58,7 +58,7 @@ pub const PROVIDER_TOOL_GLOBAL_CACHE_SUBDIR = "zig-provider-tool-cache";
 
 /// Local-compiler-cache subdir under the cache root. Passed as
 /// `ZIG_LOCAL_CACHE_DIR`. Kept under the labelle tree (rather than the
-/// project's `.zig-cache/`) so studio-launched builds against a read-only
+/// project's `.zig-cache/`) so builds launched from a read-only
 /// bundle still have somewhere writable.
 pub const LOCAL_CACHE_SUBDIR = "zig-local-cache";
 

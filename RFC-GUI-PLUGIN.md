@@ -10,7 +10,7 @@ The current GUI integration in labelle-cli violates the **Open/Closed Principle*
 
 ### The Merged Backend Problem
 
-ImGui is currently shipped as a **merged package** (`labelle_raylib_imgui`, `labelle_sokol_imgui`) that bundles both the GUI library and the backend renderer into one dependency. This causes:
+ImGui is currently shipped as a **merged package** (such as `labelle_raylib_imgui`) that bundles both the GUI library and the backend renderer into one dependency. This causes:
 
 - **Version lock-in** — the merged package pins its own backend version. If a game wants raylib 5.5 but `raylib-imgui` only supports 5.0, the game must downgrade. The GUI choice should never dictate the rendering backend version.
 - **Circular dependency risk** — the GUI package bundles the backend, and the assembler needs to wire the backend independently. The dependency arrow goes both ways conceptually, making clean assembly impossible.
@@ -67,7 +67,6 @@ Each GUI plugin ships a `gui.labelle` manifest that declares its build requireme
     .lifecycle = .{ .init = true, .shutdown = true },
     .bridges = .{
         .raylib = .{ .adapter = "rlimgui_bridge" },
-        .sokol  = .{ .adapter = "sokol_imgui_bridge" },
     },
 }
 ```
@@ -127,7 +126,7 @@ If a game picks `imgui` + `wgpu` and no bridge exists for that combination, the 
 
 ```
 error: GUI plugin 'imgui' requires a bridge for backend 'wgpu', but none is declared in gui.labelle.
-Available bridges: raylib, sokol
+Available bridges: raylib
 ```
 
 No silent failures, no broken builds.
@@ -155,7 +154,6 @@ The CLI reads `gui.labelle` from that path directly. No fetching, no cache. The 
     .lifecycle = .{ .init = true, .shutdown = true },
     .bridges = .{
         .raylib = .{ .adapter = "rlimgui_bridge", .path = "./bridges/raylib" },
-        .sokol  = .{ .adapter = "sokol_imgui_bridge", .path = "./bridges/sokol" },
     },
 }
 ```
@@ -254,15 +252,14 @@ Or locally during development:
 **Removed:**
 - `GuiChoice` enum from `config.zig`
 - All `switch(cfg.gui)` blocks in `build_files.zig` and `main_zig.zig`
-- `simple-gui` packages (`simple-raylib`, `simple-sokol`) — no longer maintained
-- Merged backend packages (`labelle_raylib_imgui`, `labelle_sokol_imgui`)
+- `simple-gui` packages (such as `simple-raylib`) — no longer maintained
+- Merged backend packages (such as `labelle_raylib_imgui`)
 
 **Added:**
 - `gui.labelle` manifest parser
 - Generic GUI wiring logic in the generator (reads manifest, resolves bridge)
 - Bridge adapter packages for imgui (replacing merged packages):
   - `rlimgui_bridge` — imports raylib + cimgui, provides glue
-  - `sokol_imgui_bridge` — imports sokol + cimgui, provides glue
 
 **Unchanged:**
 - Game-facing API — games still call `g.guiBegin()`, `g.guiEnd()`, etc.

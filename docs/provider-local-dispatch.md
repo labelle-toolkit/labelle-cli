@@ -173,7 +173,7 @@ declare no `doctor` command.
   ignores it); a doctor that rejects it fails its own check, like any failed
   doctor, and the others still run. With `--core-only`, or outside a
   project, nothing is fixed.
-- `--json` (the studio capability report, RFC cli#466 D7) passes `--json` to
+- `--json` (the machine-readable capability report, RFC cli#466 D7) passes `--json` to
   every provider doctor and captures its stdout; the core owns stdout and
   prints one document, `{"capabilities":[...]}`. A provider prints one
   capability object, `{"id","required","ok","items":[{"id","name","ok",

@@ -197,7 +197,6 @@ jobs:
           # rejects; `when_required` restricts them to operations that
           # actually need them. Without these, dropping the pip v1 install
           # below swaps a PEP-668 failure for a checksum-rejection failure.
-          # Same settings labelle-studio's working R2 upload uses.
           AWS_REQUEST_CHECKSUM_CALCULATION: when_required
           AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
         run: |
@@ -206,8 +205,8 @@ jobs:
           # and fails on PEP-668 (externally-managed-environment) once the
           # runner image enforces it, breaking the release before any
           # upload runs (#297). Higher-stakes than the assembler's mirror
-          # of this bug: studio has no GitHub fallback for the CLI sidecar,
-          # so a CLI R2 outage is user-visible in every bundle build.
+          # of this bug: install.sh and `labelle update` read the CLI from R2
+          # (releases.labelle.games/cli), so a CLI R2 outage is user-visible.
           VERSION=${GITHUB_REF#refs/tags/}
 
           for dir in artifacts/*/; do

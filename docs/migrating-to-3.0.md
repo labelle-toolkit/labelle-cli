@@ -154,9 +154,7 @@ shown after the core checks.
   provider's. It appears only inside a project that pins `web`, and the core
   no longer emits one of its own.
 
-Tools that looked for a core `wasm` capability outside a project, such as
-labelle-studio's toolchain gate, must read it from a project that pins `web`
-(RFC cli#466 D12 tracks the Studio follow-up).
+Tools that looked for a core `wasm` capability outside a project must read it from a project that pins `web`.
 
 ## Also changed
 

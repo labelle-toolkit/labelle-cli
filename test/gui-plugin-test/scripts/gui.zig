@@ -65,7 +65,7 @@ pub fn drawGui(g: anytype) void {
         ig.igTextUnformatted("Radio Buttons");
         if (ig.igRadioButtonIntPtr("Raylib", &radio_choice, 0)) {}
         ig.igSameLine();
-        if (ig.igRadioButtonIntPtr("Sokol", &radio_choice, 1)) {}
+        if (ig.igRadioButtonIntPtr("bgfx", &radio_choice, 1)) {}
         ig.igSameLine();
         if (ig.igRadioButtonIntPtr("SDL", &radio_choice, 2)) {}
 
@@ -80,7 +80,7 @@ pub fn drawGui(g: anytype) void {
         // --- Combo box ---
         ig.igSpacing();
         ig.igTextUnformatted("Combo Box");
-        _ = ig.igCombo("Backend", &combo_current, "Raylib\x00Sokol\x00SDL\x00bgfx\x00wgpu\x00");
+        _ = ig.igCombo("Backend", &combo_current, "Raylib\x00SDL\x00bgfx\x00wgpu\x00");
 
         ig.igSpacing();
         ig.igSeparator();

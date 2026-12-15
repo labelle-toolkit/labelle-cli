@@ -41,8 +41,6 @@ pub fn loadTextureFromMemory(file_type: [:0]const u8, data: []const u8) !Texture
 }
 ```
 
-**Sokol**: Use `stbi_load_from_memory` (already a sokol dep) to decode PNG to raw pixels, then `sg_make_image()`.
-
 **Mock**: Stub returning dummy texture.
 
 ### 3. labelle-engine (game API)
@@ -72,7 +70,7 @@ Remove file-based `loadAtlas` from generated code. The `game.loadAtlas(path)` AP
 
 ## Migration path
 
-1. Add `loadTextureFromMemory` to gfx backend contract + raylib + sokol + mock
+1. Add `loadTextureFromMemory` to gfx backend contract + raylib + mock
 2. Add `loadAtlasFromMemory` to engine
 3. CLI generates `@embedFile` + `loadAtlasFromMemory` for all resources
 4. Remove file-based codegen path
