@@ -45,9 +45,11 @@ pub fn firstBadByte(segment: []const u8, os: std.Target.Os.Tag) ?u8 {
 /// `COM`/`LPT` plus one digit 1-9 (or a superscript ¹²³) are checked in
 /// code; `COM0`/`LPT0` are ordinary names (Microsoft's "Naming Files,
 /// Paths, and Namespaces" lists only 1-9).
+/// `provider_contract.windowsReservedDeviceName` uses the same stem rule
+/// (#550), so the CLI has one definition of a device name.
 const windows_reserved = [_][]const u8{ "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$" };
 
-fn isWindowsReservedStem(stem: []const u8) bool {
+pub fn isWindowsReservedStem(stem: []const u8) bool {
     for (windows_reserved) |r| {
         if (std.ascii.eqlIgnoreCase(stem, r)) return true;
     }

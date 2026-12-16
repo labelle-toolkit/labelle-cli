@@ -383,15 +383,26 @@ pub const ProjectConfig = struct {
     /// `app_icon.zig`'s `resolve`, which is the single home of that
     /// precedence.
     app_icon: ?[]const u8 = null,
-    // NOTE (cli#363, Codex on #367): a `.build_number` field pinning the
-    // `CFBundleVersion` that `labelle bundle` writes is deliberately NOT
-    // declared here yet. The pinned standalone assembler parses the
-    // manifest strictly (`ignore_unknown_fields = false`) and `generate`
-    // runs BEFORE packaging, so declaring it in the CLI mirror alone would
-    // let a user add the field and get generate/build/run failures instead
-    // of a build number. It lands once labelle-assembler#686 ships and the
-    // CLI's assembler pin requires that version (so it can be gated on
-    // the resolved assembler). Until then: `labelle bundle --build-number`.
+    /// `CFBundleVersion` that `labelle bundle` writes (cli#363, #547): a
+    /// positive integer or up to three period-separated integers
+    /// (`42`, `1.2.3`). The CLI owns this field — packaging is a CLI job —
+    /// and the assembler only accepts it in its strict manifest parse
+    /// (labelle-assembler#686, shipped in v0.132.0; see
+    /// `assembler.DEFAULT_ASSEMBLER_VERSION`). A project that pins an
+    /// older `assembler_version` gets that assembler's `unexpected field`
+    /// error at generate.
+    ///
+    /// `null` or `""` both mean "unset", like `.app_icon`. Precedence and
+    /// validation live in `bundle.resolveBuildVersion`: `--build-number`,
+    /// then this field, then the rule derived from `.version`.
+    ///
+    /// Desktop-only (cli#558): only the core macOS desktop packager reads
+    /// it. A provider target's `bundle` hooks never see it — their contract
+    /// `build_number` is the `--build-number` flag alone — because the
+    /// dotted `a.b.c` shape it accepts is the macOS one, and a provider
+    /// whose packaging needs a plain integer would reject a value that is
+    /// valid here, failing projects that are otherwise valid.
+    build_number: ?[]const u8 = null,
     /// When true, the window is created hidden (headless CI).
     hidden: bool = false,
     /// Plugins — each declares its repo and version.
@@ -524,4 +535,20 @@ test "a target block the CLI does not model still parses (the assembler owns its
     ;
     const cfg = try @import("util.zig").parseZon(ProjectConfig, arena.allocator(), src, .{ .ignore_unknown_fields = true });
     try std.testing.expectEqualStrings("legacy", cfg.name);
+}
+
+test "project.labelle .build_number parses; absent means null (cli#547)" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const util = @import("util.zig");
+    const set: [:0]const u8 = ".{ .name = \"x\", .version = \"0.9.0\", .build_number = \"42\" }";
+    const cfg = try util.parseZon(ProjectConfig, arena.allocator(), set, .{ .ignore_unknown_fields = true });
+    try std.testing.expectEqualStrings("42", cfg.build_number.?);
+    const unset: [:0]const u8 = ".{ .name = \"x\" }";
+    const plain = try util.parseZon(ProjectConfig, arena.allocator(), unset, .{ .ignore_unknown_fields = true });
+    try std.testing.expect(plain.build_number == null);
+    // Same type as the assembler schema (a string): a bare integer is a
+    // parse error, not a silently ignored key.
+    const int: [:0]const u8 = ".{ .name = \"x\", .build_number = 42 }";
+    try std.testing.expectError(error.ParseZon, util.parseZon(ProjectConfig, arena.allocator(), int, .{ .ignore_unknown_fields = true }));
 }

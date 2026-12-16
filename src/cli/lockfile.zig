@@ -297,7 +297,7 @@ test "lastPathComponent: trailing component of a relative path" {
 }
 
 test "lastPathComponent: strips trailing slash" {
-    try testing.expectEqualStrings("nuklear", lastPathComponent("libs/nuklear/"));
+    try testing.expectEqualStrings("clay", lastPathComponent("libs/clay/"));
 }
 
 test "lastPathComponent: bare name passes through" {
@@ -315,7 +315,7 @@ test "fallbackGuiName: derives from path when no plugin reference" {
 }
 
 test "fallbackGuiName: derives from package, then url" {
-    try testing.expectEqualStrings("zig-nuklear", fallbackGuiName(.{ .package = "zig-nuklear" }));
+    try testing.expectEqualStrings("zclay", fallbackGuiName(.{ .package = "zclay" }));
     try testing.expectEqualStrings("repo", fallbackGuiName(.{ .url = "https://example.com/repo" }));
 }
 
@@ -437,7 +437,7 @@ test "writeLockFile-style: gui entry is emitted from a declared path reference" 
     defer tmp.cleanup();
     try tmp.dir.writeFile(config.globalIo(), .{
         .sub_path = "gui.labelle",
-        .data = ".{ .name = \"nuklear\", .rendering = .render_interface }",
+        .data = ".{ .name = \"clay\", .rendering = .render_interface }",
     });
     const plugin_dir = try std.fs.path.join(alloc, &.{ ".zig-cache", "tmp", &tmp.sub_path });
     defer alloc.free(plugin_dir);
@@ -449,7 +449,7 @@ test "writeLockFile-style: gui entry is emitted from a declared path reference" 
     const gui_ref = cfg.gui.?;
     const name = guiLockName(alloc, ".", cfg, gui_ref);
     defer if (name.owned) alloc.free(name.value);
-    try testing.expectEqualStrings("nuklear", name.value);
+    try testing.expectEqualStrings("clay", name.value);
 }
 
 // --- Stale-CLI gate (#353) ------------------------------------------------

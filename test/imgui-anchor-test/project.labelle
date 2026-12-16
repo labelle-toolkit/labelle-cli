@@ -15,7 +15,7 @@
 .{
     .name = "imgui_anchor_test",
     .title = "ImGui Anchor Test",
-    .backend = .sokol,
+    .backend = .bgfx,
     .y_axis = .up,
     .ecs = .zig_ecs,
     .gui = .{ .plugin = "imgui" },

@@ -10,9 +10,9 @@ The current GUI integration in labelle-cli violates the **Open/Closed Principle*
 
 ### The Merged Backend Problem
 
-ImGui is currently shipped as a **merged package** (`labelle_raylib_imgui`, `labelle_sokol_imgui`) that bundles both the GUI library and the backend renderer into one dependency. This causes:
+ImGui is currently shipped as a **merged package** (such as `labelle_raylib_imgui`) that bundles both the GUI library and the backend renderer into one dependency. This causes:
 
-- **Version lock-in** — the merged package pins its own backend version. If a game wants raylib 5.5 but `raylib-imgui` only supports 5.0, the game must downgrade. The GUI choice should never dictate the rendering backend version.
+- **Version lock-in** — the merged package pins its own backend version. If a game wants a newer backend release than the merged package supports, the game must downgrade. The GUI choice should never dictate the rendering backend version.
 - **Circular dependency risk** — the GUI package bundles the backend, and the assembler needs to wire the backend independently. The dependency arrow goes both ways conceptually, making clean assembly impossible.
 - **Combinatorial explosion** — every new backend or GUI requires a new merged package. That's `N backends × M GUIs` packages instead of `N + M`.
 
@@ -25,7 +25,7 @@ ImGui is currently shipped as a **merged package** (`labelle_raylib_imgui`, `lab
 Instead of merging GUI and backend into one package, separate them into three independent layers:
 
 ```
-backend (raylib)       → version owned by the project
+backend (bgfx)         → version owned by the project
 gui library (cimgui)   → version owned by the GUI plugin
 bridge adapter         → thin glue, depends on both
 ```
@@ -37,9 +37,9 @@ The backend and GUI library version independently. The bridge adapter is the onl
 | Category | Example | How it renders | Bridge needed? |
 |----------|---------|---------------|----------------|
 | **Render-interface** | Clay | Through the engine's `RenderInterface` | No — works with any backend automatically |
-| **Raw-backend** | ImGui, Nuklear | Direct access to backend rendering context | Yes — thin adapter per backend |
+| **Raw-backend** | ImGui | Direct access to backend rendering context | Yes — thin adapter per backend |
 
-Render-interface GUIs are fully portable. Raw-backend GUIs trade portability for power — they need a bridge per backend, but can use the full backend API (e.g., ImGui submitting its own draw commands through raylib).
+Render-interface GUIs are fully portable. Raw-backend GUIs trade portability for power — they need a bridge per backend, but can use the full backend API (e.g., ImGui submitting its own draw commands through bgfx).
 
 ## GUI Plugin Manifest: `gui.labelle`
 
@@ -66,8 +66,7 @@ Each GUI plugin ships a `gui.labelle` manifest that declares its build requireme
     .rendering = .raw_backend,
     .lifecycle = .{ .init = true, .shutdown = true },
     .bridges = .{
-        .raylib = .{ .adapter = "rlimgui_bridge" },
-        .sokol  = .{ .adapter = "sokol_imgui_bridge" },
+        .bgfx = .{ .adapter = "bgfx_imgui_bridge" },
     },
 }
 ```
@@ -92,7 +91,7 @@ The game declares its GUI choice in `project.labelle` as a package reference, no
 // project.labelle
 .{
     .name = "my_game",
-    .backend = .raylib,
+    .backend = .bgfx,
     .gui = .{
         .package = "labelle_imgui",
         .version = "0.2.0",
@@ -104,7 +103,7 @@ Or via git URL for third-party plugins:
 
 ```zon
 .gui = .{
-    .url = "https://github.com/someone/labelle-nuklear/archive/v0.1.0.tar.gz",
+    .url = "https://github.com/someone/labelle-my-gui/archive/v0.1.0.tar.gz",
     .hash = "...",
 },
 ```
@@ -127,7 +126,7 @@ If a game picks `imgui` + `wgpu` and no bridge exists for that combination, the 
 
 ```
 error: GUI plugin 'imgui' requires a bridge for backend 'wgpu', but none is declared in gui.labelle.
-Available bridges: raylib, sokol
+Available bridges: bgfx
 ```
 
 No silent failures, no broken builds.
@@ -154,8 +153,7 @@ The CLI reads `gui.labelle` from that path directly. No fetching, no cache. The 
     .rendering = .raw_backend,
     .lifecycle = .{ .init = true, .shutdown = true },
     .bridges = .{
-        .raylib = .{ .adapter = "rlimgui_bridge", .path = "./bridges/raylib" },
-        .sokol  = .{ .adapter = "sokol_imgui_bridge", .path = "./bridges/sokol" },
+        .bgfx = .{ .adapter = "bgfx_imgui_bridge", .path = "./bridges/bgfx" },
     },
 }
 ```
@@ -171,7 +169,7 @@ For published plugins, the game uses URL + hash:
 
 ```zon
 .gui = .{
-    .url = "https://github.com/someone/labelle-nuklear/archive/v0.1.0.tar.gz",
+    .url = "https://github.com/someone/labelle-my-gui/archive/v0.1.0.tar.gz",
     .hash = "...",
 },
 ```
@@ -208,39 +206,6 @@ Bridge adapters can live:
 
 The manifest points to bridge packages by coordinates (path, URL, or package name), so any arrangement works.
 
-### Example: Third-party Nuklear plugin
-
-A community member creates `labelle-nuklear` in their own repo:
-
-```
-labelle-nuklear/
-├── gui.labelle          # manifest
-├── build.zig
-├── build.zig.zon
-├── src/
-│   └── adapter.zig      # satisfies GuiInterface contract
-└── bridges/
-    └── raylib/
-        ├── build.zig
-        └── src/
-            └── bridge.zig  # thin glue: zig-nuklear + raylib
-```
-
-Games use it remotely:
-
-```zon
-.gui = .{
-    .url = "https://github.com/someone/labelle-nuklear/archive/v0.1.0.tar.gz",
-    .hash = "...",
-},
-```
-
-Or locally during development:
-
-```zon
-.gui = .{ .path = "../labelle-nuklear" },
-```
-
 ## Impact
 
 ### No changes to engine or labelle-core
@@ -254,15 +219,14 @@ Or locally during development:
 **Removed:**
 - `GuiChoice` enum from `config.zig`
 - All `switch(cfg.gui)` blocks in `build_files.zig` and `main_zig.zig`
-- `simple-gui` packages (`simple-raylib`, `simple-sokol`) — no longer maintained
-- Merged backend packages (`labelle_raylib_imgui`, `labelle_sokol_imgui`)
+- `simple-gui` packages (such as `simple-raylib`) — no longer maintained
+- Merged backend packages (such as `labelle_raylib_imgui`)
 
 **Added:**
 - `gui.labelle` manifest parser
 - Generic GUI wiring logic in the generator (reads manifest, resolves bridge)
 - Bridge adapter packages for imgui (replacing merged packages):
-  - `rlimgui_bridge` — imports raylib + cimgui, provides glue
-  - `sokol_imgui_bridge` — imports sokol + cimgui, provides glue
+  - `bgfx_imgui_bridge` — imports bgfx + cimgui, provides glue
 
 **Unchanged:**
 - Game-facing API — games still call `g.guiBegin()`, `g.guiEnd()`, etc.

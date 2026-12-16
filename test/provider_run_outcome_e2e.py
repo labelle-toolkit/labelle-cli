@@ -96,7 +96,7 @@ with tempfile.TemporaryDirectory(prefix="labelle-run-outcome-") as temp:
     project = base / "project"
     project.mkdir()
     (project / "project.labelle").write_text(
-        f'.{{ .name = "game", .zig_version = "{version}", .backend = .raylib,'
+        f'.{{ .name = "game", .zig_version = "{version}", .backend = .bgfx,'
         f' .plugins = .{{ .{{ .name = "probe", .repo = "local:../probe", .version = "1.0.0" }} }} }}')
     home = base / "home"
     env = dict(os.environ, LABELLE_OFFLINE="1", LABELLE_HOME=str(home), LABELLE_ZIG=zig, LABELLE_ASSEMBLER=str(assembler),
@@ -104,7 +104,7 @@ with tempfile.TemporaryDirectory(prefix="labelle-run-outcome-") as temp:
     for knob in ("PROVIDER_PROBE_FAIL", "PROVIDER_PROBE_OUTCOME", "PROVIDER_PROBE_DEADLINE", "PROVIDER_PROBE_PATCH",
                  "PROVIDER_PROBE_COPY", "PROVIDER_PROBE_ENV"):
         env.pop(knob, None)
-    zig_out = project / ".labelle" / f"raylib_{TARGET}" / "zig-out"
+    zig_out = project / ".labelle" / f"bgfx_{TARGET}" / "zig-out"
     checks = 0
 
     def run(*args, code=0, extra_env=None):

@@ -9,8 +9,8 @@
 //!     {"id":..., "required":bool, "ok":bool, "items":[{"id", "name", "ok",
 //!      "fixable", "size_mb", "action", "detail", "hint"}, ...]}
 //!
-//! the same shape as the core's own capabilities (labelle-studio's
-//! ToolchainGate schema). Unknown keys are ignored; a missing key, a wrong
+//! the same shape as the core's own capabilities (doctor.zig's
+//! `--json` schema). Unknown keys are ignored; a missing key, a wrong
 //! type, an empty id, or anything but one object is invalid.
 //!
 //! Nothing here names a capability: every id comes from provider data.

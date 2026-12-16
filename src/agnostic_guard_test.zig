@@ -114,8 +114,8 @@ const allowed_words = [_][]const u8{ "macos", "windows", "linux", "darwin", "win
 /// backend and platform names: 14 entries. RFC cli#471 S4 moved SDL2
 /// provisioning, runtime DLL staging and the doctor rows to the opt-in
 /// `sdl2` provider (labelle-sdl), deleting `cli/sdl_provision.zig`:
-/// 13 entries. RFC cli#471 I5 removed iOS from the core (the `labelle-ios`
-/// provider owns it now): `cli/ios.zig` went with its file, and
+/// 13 entries. RFC cli#471 I5 removed iOS from the core (it moved to the
+/// `labelle-ios` provider, since archived): `cli/ios.zig` went with its file, and
 /// `cli/args.zig`, `cli/pipeline/args_resolve.zig`, `cli/pipeline/run.zig`
 /// and `cli/provider_dispatch.zig` came clean; merged onto D4/S4,
 /// `cli/config.zig` and `cli/pipeline/install.zig` came clean too:

@@ -5,6 +5,10 @@
 > gone. iOS is the [labelle-ios](https://github.com/labelle-toolkit/labelle-ios)
 > provider now (`--platform=ios`, settings in `providers/ios.json`). This
 > document is kept as the historical design.
+>
+> **Later removed.** The sokol backend and the labelle-ios provider were
+> removed in 2026-12 ([Epic labelle-assembler#913](https://github.com/labelle-toolkit/labelle-assembler/issues/913)).
+> The sokol-only design below no longer applies to any supported backend.
 
 ## Problem Statement
 

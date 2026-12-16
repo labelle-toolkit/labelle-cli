@@ -291,7 +291,7 @@ const PumpCtx = struct {
     /// and exits on the next empty read.
     stop: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
     /// `LABELLE_PROGRESS_DEBUG=1`: log each new node name to stderr —
-    /// handy for tuning the link heuristic / studio integration.
+    /// handy for tuning the link heuristic / tool integrations.
     debug: bool = false,
 };
 

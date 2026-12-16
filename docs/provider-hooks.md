@@ -181,6 +181,12 @@ A `bundle` hook's context also carries `build_number` when the user passed
 core packager): the provider that packages its target is the one that stamps
 the number, so it would otherwise be dropped. The key is **absent** — not
 null — for every other step's hooks and for a `bundle` without the flag.
+It is only ever the `--build-number` flag's value: `.build_number` in
+`project.labelle` is used only by the core desktop packager (macOS
+`CFBundleVersion`) and never reaches a provider, even when it is set and the
+flag is not (cli#558). The field accepts Apple's dotted `a.b.c` shape, which
+an integer-only scheme such as Android's `versionCode` cannot take, so a
+provider derives its own number unless the user passes the flag.
 `build_number` is a contract `1.1.0` key: a provider whose `command_contract`
 range stops below `1.1.0` receives the `1.0.0` wire without it (see
 [wire versions and negotiation](provider-contract-v1.md#wire-versions-and-negotiation)).
@@ -362,8 +368,8 @@ build` hook signed, stripped or patched in `zig-out/` is what runs.
   child's stdio is inherited exactly as for provider commands.
 - `labelle android …` left with cli#405 and `labelle ios …` with RFC cli#471
   I5: neither is a built-in, and `--platform=android` / `--platform=ios` run
-  the ordinary hook points of their pinned provider
-  ([labelle-ios](https://github.com/labelle-toolkit/labelle-ios) for `ios`).
+  the ordinary hook points of their pinned provider (`ios` has none at the
+  moment: labelle-ios, which declared it, is being archived).
 - Every provider target must replace `run` (`NoRunReplacement`, [provider
   targets](provider-targets.md#labelle-run)); the core has no launch of its
   own for any of them.
