@@ -31,17 +31,7 @@ Add to `retained_engine.zig` and `renderer.zig` the same method.
 
 ### 2. Backend implementations
 
-**Raylib**:
-```zig
-pub fn loadTextureFromMemory(file_type: [:0]const u8, data: []const u8) !Texture {
-    const image = rl.loadImageFromMemory(file_type, data) catch return error.LoadFailed;
-    defer rl.unloadImage(image);
-    const tex = rl.loadTextureFromImage(image) catch return error.LoadFailed;
-    return .{ .id = tex.id, .width = tex.width, .height = tex.height };
-}
-```
-
-**Sokol**: Use `stbi_load_from_memory` (already a sokol dep) to decode PNG to raw pixels, then `sg_make_image()`.
+**Each backend**: decode the image in memory, upload it as a texture and return its id and size.
 
 **Mock**: Stub returning dummy texture.
 
@@ -72,7 +62,7 @@ Remove file-based `loadAtlas` from generated code. The `game.loadAtlas(path)` AP
 
 ## Migration path
 
-1. Add `loadTextureFromMemory` to gfx backend contract + raylib + sokol + mock
+1. Add `loadTextureFromMemory` to gfx backend contract + each backend + mock
 2. Add `loadAtlasFromMemory` to engine
 3. CLI generates `@embedFile` + `loadAtlasFromMemory` for all resources
 4. Remove file-based codegen path

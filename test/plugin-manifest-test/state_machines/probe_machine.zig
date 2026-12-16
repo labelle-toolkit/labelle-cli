@@ -6,7 +6,7 @@
 //! this file into `.labelle/<backend>_<platform>/state_machines/` as
 //! part of the manifest-driven scan pass.
 //!
-//! The CI step asserts `.labelle/raylib_desktop/state_machines/probe_machine.zig`
+//! The CI step asserts `.labelle/null_desktop/state_machines/probe_machine.zig`
 //! exists after running `labelle generate` on this fixture.
 
 pub const probe_marker: u32 = 0xFACADE;

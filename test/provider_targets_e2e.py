@@ -91,9 +91,9 @@ TOOL = '.build_step = "probe-tool", .executable = "bin/provider-probe"'
 NO_PROVIDER = ("labelle: no provider for target '{t}' in this project; "
                "add and pin the package that declares target '{t}'")
 # The generation gate's refusal: `describe`'s reason for a name the
-# assembler does not generate for (the fake's backend is raylib).
-UNGENERATABLE = ("labelle: backend 'raylib' cannot build target 'probe-target': "
-                 "backend 'raylib' has no target 'probe-target'")
+# assembler does not generate for (the fake's backend is bgfx).
+UNGENERATABLE = ("labelle: backend 'bgfx' cannot build target 'probe-target': "
+                 "backend 'bgfx' has no target 'probe-target'")
 
 
 def hook(id, step, when, target):
@@ -136,7 +136,7 @@ with tempfile.TemporaryDirectory(prefix="labelle-targets-") as temp:
         declared = f', .platform = .{platform}' if platform else ""
         plugins = f', .plugins = .{{ {", ".join(deps)} }}' if deps else ""
         (project / "project.labelle").write_text(
-            f'.{{ .name = "game", .zig_version = "{version}", .backend = .raylib{declared}{plugins}{extra} }}')
+            f'.{{ .name = "game", .zig_version = "{version}", .backend = .bgfx{declared}{plugins}{extra} }}')
 
     # LABELLE_ZIG and LABELLE_ASSEMBLER pointing nowhere: reaching either
     # would fail differently, so a success under `dead` proves neither ran.
@@ -189,7 +189,7 @@ with tempfile.TemporaryDirectory(prefix="labelle-targets-") as temp:
         assert "FIXTURE_INSTALL_DONE" in result.stderr, f"discovery ran before the package cache was populated: {result.stderr}"
         assert "FIXTURE_GENERATE" not in result.stderr, f"the assembler generated for target {target}: {result.stderr}"
         assert not (project / "labelle.lock").exists(), "the lock was written for a refused target"
-        for name in (f"raylib_{target}", "raylib_desktop"):
+        for name in (f"bgfx_{target}", "bgfx_desktop"):
             tree = project / ".labelle" / name
             leftovers = [p.name for p in tree.iterdir() if not p.name.startswith(".build-progress")] if tree.exists() else []
             assert not leftovers, f"the pipeline ran past discovery for target {target}: {leftovers}"
@@ -245,7 +245,7 @@ with tempfile.TemporaryDirectory(prefix="labelle-targets-") as temp:
     untouched(malformed, "Probe")
     # The core target needs nobody.
     run("generate", "--platform=desktop")
-    assert (project / ".labelle" / "raylib_desktop" / "build.zig").exists()
+    assert (project / ".labelle" / "bgfx_desktop" / "build.zig").exists()
     reset()
 
     # ── The registry lookup behind the no-provider steps (cli v2.0.0) ─────
@@ -260,20 +260,31 @@ with tempfile.TemporaryDirectory(prefix="labelle-targets-") as temp:
         served = base / "registry-served.json"
         requests = base / "registry-requests.log"
         shim = shim_dir / "curl"
+        # The CLI asks for the HTTP status with `--write-out`; the shim
+        # honours it like curl. While `no_v3` exists, providers.v3.json
+        # answers 404 (as before the registry published it).
+        no_v3 = base / "registry-no-v3"
         shim.write_text(f"""#!{sys.executable}
-import sys
+import os, sys
 url = sys.argv[-1]
+write_out = sys.argv[sys.argv.index("--write-out") + 1]
 with open({str(requests)!r}, "a") as log:
     log.write(url + "\\n")
+if url.endswith("/providers.v3.json") and os.path.exists({str(no_v3)!r}):
+    sys.stderr.write("curl: (56) The requested URL returned error: 404\\n")
+    sys.stdout.write(write_out.replace("%{{http_code}}", "404"))
+    sys.exit(56)
 try:
     data = open({str(served)!r}).read()
 except FileNotFoundError:
     sys.stderr.write("curl: (6) Could not resolve host\\n")
+    sys.stdout.write(write_out.replace("%{{http_code}}", "000"))
     sys.exit(6)
-sys.stdout.write(data)
+sys.stdout.write(data + write_out.replace("%{{http_code}}", "200"))
 """)
         shim.chmod(0o755)
-        registry_url = "https://raw.githubusercontent.com/labelle-toolkit/labelle-registry/main/providers.json"
+        registry_url = "https://raw.githubusercontent.com/labelle-toolkit/labelle-registry/main/providers.v3.json"
+        legacy_registry_url = "https://raw.githubusercontent.com/labelle-toolkit/labelle-registry/main/providers.json"
 
         def release(version, target="probe-far"):
             return {"package": "fixture-owner", "repo": "example/fixture-owner", "version": version,
@@ -288,7 +299,8 @@ sys.stdout.write(data)
             before = requests.read_text().splitlines() if requests.exists() else []
             refused = run("build", f"--platform={target}", code=1, extra_env=extra)
             after = requests.read_text().splitlines() if requests.exists() else []
-            assert after[len(before):] == ([registry_url] if requested else []), (target, before, after)
+            expected = requested if isinstance(requested, list) else ([registry_url] if requested else [])
+            assert after[len(before):] == expected, (target, before, after)
             assert NO_PROVIDER.format(t=target) in refused.stderr, refused.stderr
             for step in ("labelle providers resolve ", "labelle providers resolve --accept", "labelle providers fetch",
                          "docs/migrating-to-2.0.md"):
@@ -307,6 +319,11 @@ sys.stdout.write(data)
         assert '.{ .name = "fixture-owner", .repo = "github.com/example/fixture-owner", .version = "0.10.0" },' in err, err
         assert generic not in err and "0.11.0" not in err, err
         assert "0.11.0, is a candidate" in lookup("probe-later", online, True)
+        # providers.v3.json not published (HTTP 404): providers.json answers.
+        no_v3.write_text("")
+        err = lookup("probe-far", online, [registry_url, legacy_registry_url])
+        assert "0.10.0, is a candidate" in err, err
+        no_v3.unlink()
         # Reached, but nobody declares the target: generic steps.
         err = lookup("probe-nowhere", online, True)
         assert "(the provider registry lists no package for this target)" in err and generic in err, err
@@ -402,7 +419,7 @@ sys.stdout.write(data)
     assert NO_PROVIDER.format(t="wasm") in refused.stderr, refused.stderr
     installed_only(refused, "wasm")
     assert remote_cache.exists(), "the fake install did not populate the cache"
-    status = json.loads((project / ".labelle" / "raylib_wasm" / ".build-progress.json").read_text())
+    status = json.loads((project / ".labelle" / "bgfx_wasm" / ".build-progress.json").read_text())
     assert status["phase"] == "failed" and status["detail"] == "no provider for target", status
     # Cold: the owner it does declare is refused for its missing pin, after
     # the install and before the lock, its replacement or any compiler.
@@ -411,7 +428,7 @@ sys.stdout.write(data)
     unpinned = run("generate", "--platform=probe-target", code=1, extra_env=populate)
     assert UNPINNED in unpinned.stderr and "--accept" in unpinned.stderr, unpinned.stderr
     installed_only(unpinned, "probe-target")
-    assert not log(project / ".labelle" / "raylib_probe-target"), "the unpinned provider's replacement ran"
+    assert not log(project / ".labelle" / "bgfx_probe-target"), "the unpinned provider's replacement ran"
     # Cold, through `build` (which keeps a progress feed; `generate` is
     # report-free): the `failed` record names THIS refusal, not the
     # absent-owner one above, so a status consumer advises pinning the
@@ -421,7 +438,7 @@ sys.stdout.write(data)
     unpinned = run("build", "--platform=probe-target", code=1, extra_env=populate)
     assert UNPINNED in unpinned.stderr, unpinned.stderr
     installed_only(unpinned, "probe-target")
-    status = json.loads((project / ".labelle" / "raylib_probe-target" / ".build-progress.json").read_text())
+    status = json.loads((project / ".labelle" / "bgfx_probe-target" / ".build-progress.json").read_text())
     assert status["phase"] == "failed" and status["detail"] == "unpinned provider for target", status
     assert "unpinned" in status["detail"] and status["detail"] != "no provider for target", status
     # Warm: the same manifest is readable before the install, so the same
@@ -457,7 +474,7 @@ sys.stdout.write(data)
         hook("build", "build", "replace", "probe-target"),
         hook("pack", "bundle", "replace", "probe-target"),
     ]))
-    target_dir = project / ".labelle" / "raylib_probe-target"
+    target_dir = project / ".labelle" / "bgfx_probe-target"
     lock_file = project / "labelle.lock"
     reset()
     generated = run("generate", "--platform=probe-target")
@@ -550,7 +567,7 @@ sys.stdout.write(data)
     # `--platform wasm` — the unchanged target name.
     generated = run("generate", "--platform=wasm")
     assert "FIXTURE_GENERATE platform=wasm" in generated.stderr, generated.stderr
-    assert (project / ".labelle" / "raylib_wasm" / "build.zig").exists()
+    assert (project / ".labelle" / "bgfx_wasm" / "build.zig").exists()
     # The project's declared platform resolves the same way once provided.
     declare(dep, dep_legacy, platform="wasm")
     reset()

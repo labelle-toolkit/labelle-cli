@@ -58,6 +58,10 @@ const poll_ms: u64 = 20;
 /// so a test can see a contender actually waited.
 pub var test_busy_polls: std.atomic.Value(usize) = .init(0);
 
+/// Test seam: makes registering the held token fail as an out-of-memory
+/// append would (cli#511). Never set in production.
+pub var test_fail_register = false;
+
 /// The tokens of the project locks an ancestor labelle process holds
 /// (cli#490), joined with `std.fs.path.delimiter` (hex: never ambiguous).
 pub const held_env = "LABELLE_PROJECT_LOCK_HELD";
@@ -244,8 +248,13 @@ pub fn acquireWaiting(a: std.mem.Allocator, project_dir: []const u8, wait: Wait)
     errdefer std.heap.smp_allocator.free(owner_path);
     // Best effort: without it a nested command waits, as before cli#490.
     lock_open.writeRegular(owner_path, &token) catch {};
+    // Cleared before the lock is released (cli#511): this runs before the
+    // `file.close` above. The token is recorded before it is registered, so
+    // no child ever inherits a token the record does not name yet.
+    errdefer lock_open.writeRegular(owner_path, "") catch {};
     registry.mutex.lockUncancelable(io);
     defer registry.mutex.unlock(io);
+    if (builtin.is_test and test_fail_register) return error.OutOfMemory;
     try registry.tokens.append(std.heap.smp_allocator, token);
     return .{ .file = file, .token = token, .owner_path = owner_path };
 }
@@ -472,4 +481,25 @@ test "project lock: children of a holder inherit its token, recorded next to the
     const cleared = try t.tmp.dir.readFileAlloc(io, ".labelle/project.lock.owner", a, .limited(256));
     defer a.free(cleared);
     try std.testing.expectEqualStrings("", cleared);
+}
+
+test "project lock: a holder that fails to register its token clears the owner record and releases (cli#511)" {
+    const a = std.testing.allocator;
+    const io = config.globalIo();
+    var t = try Tmp.init(a);
+    defer t.deinit(a);
+    test_fail_register = true;
+    const failed = acquire(a, t.dir);
+    test_fail_register = false;
+    try std.testing.expectError(error.OutOfMemory, failed);
+    // The record names nobody, and nothing is exported to children.
+    const owner = try t.tmp.dir.readFileAlloc(io, ".labelle/project.lock.owner", a, .limited(256));
+    defer a.free(owner);
+    try std.testing.expectEqualStrings("", owner);
+    try std.testing.expect((try childEnviron(a, null)) == null);
+    // The lock was released: the next writer takes it at once.
+    const before = test_busy_polls.load(.monotonic);
+    const next = try acquire(a, t.dir);
+    next.release();
+    try std.testing.expectEqual(before, test_busy_polls.load(.monotonic));
 }

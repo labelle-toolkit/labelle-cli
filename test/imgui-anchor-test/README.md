@@ -39,7 +39,7 @@ compared side-by-side.
 ## Running
 
 ```bash
-# Desktop (sokol)
+# Desktop (bgfx)
 labelle run
 
 # Android — connect a device first

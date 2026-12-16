@@ -199,7 +199,6 @@ pub fn run(
         .asm_bin = cx.asm_bin,
         .project_dir = cx.project_dir,
         .platform_tag = cx.target.name,
-        .output_dir = cx.output_dir,
         .target_dir = cx.target_dir,
         .zig_args = zig_args,
         .zig_env = zig_env,

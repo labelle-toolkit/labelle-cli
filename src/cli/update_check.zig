@@ -2,14 +2,14 @@
 //! `labelle update --check [--json]` and `labelle upgrade --check [--json]`
 //! (labelle-cli#276).
 //!
-//! Unblocks labelle-studio#7: studio wants to surface "CLI x.y.z available"
+//! Lets a tool or IDE surface "CLI x.y.z available"
 //! and per-project pin-vs-latest WITHOUT parsing human output and WITHOUT
 //! mutating anything. So this module is a pure reporting layer — it computes
 //! a status document from versions supplied by the caller and serializes it;
 //! the network fetch (CLI latest) and project.labelle read live in the two
 //! command wrappers (`update.zig` / `upgrade.zig`).
 //!
-//! Schema (stable; additive changes only — studio consumes it). Both
+//! Schema (stable; additive changes only — machine consumers rely on it). Both
 //! commands emit the SAME top-level shape; each populates only its half:
 //!
 //!   { "cli": { "installed": "1.55.1", "latest": "1.56.0"|null,

@@ -40,13 +40,13 @@ const Check = struct {
     required: bool = true,
 };
 
-// ── `--json` capability report (labelle-studio ToolchainGate contract) ──
-// Mirrors the zod schema in labelle-studio/src/services/doctor.ts:
+// ── `--json` capability report (machine-readable contract) ──
+// Shape:
 //   { capabilities: [ { id, required, ok, items: [ { id, name, ok, fixable,
 //     size_mb, action, detail, hint } ] } ] }
 // `?[]const u8` serializes to JSON `null` when absent; `std.json.Stringify`
 // emits `[]const u8` fields as strings and produces compact single-line
-// output (which is what the studio's line-based extractor looks for).
+// output (so a line-based reader can extract it).
 //
 // Inside a project the pinned providers' doctors contribute capabilities of
 // their own (RFC cli#466 D7, `provider_doctor_json.zig`): the core runs them
@@ -60,11 +60,11 @@ const JsonItem = provider_doctor_json.Item;
 const JsonCapability = provider_doctor_json.Capability;
 
 /// Serialize the core's capabilities (`zig`, `python`), with the providers'
-/// (when `providers` is set), as the studio's capability JSON on stdout. The
+/// (when `providers` is set), as the capability JSON on stdout. The
 /// python item is FIXABLE when managed provisioning supports this platform:
-/// `action` carries the exact command (`labelle install python`) the
-/// studio's install flow runs (cli#291); zig stays a non-fixable status row
-/// (the studio treats `ok || !fixable` as satisfied).
+/// `action` carries the exact command (`labelle install python`) an
+/// installer runs (cli#291); zig stays a non-fixable status row
+/// (consumers treat `ok || !fixable` as satisfied).
 fn emitJsonReport(a: std.mem.Allocator, zig_check: Check, python_check: Check, providers: ?provider_doctor.Report) !void {
     var out_buf: [4096]u8 = undefined;
     var w = std.Io.File.stdout().writerStreaming(config.globalIo(), &out_buf);
@@ -137,8 +137,7 @@ pub fn cmdDoctor(allocator: std.mem.Allocator, cmd_args: []const []const u8) !vo
             // Skip the pinned providers' doctors (see provider_doctor.zig).
             core_only = true;
         } else if (std.mem.eql(u8, arg, "--json")) {
-            // Machine-readable capability report for labelle-studio's
-            // ToolchainGate (`doctor_check` in src-tauri/src/lib.rs). Emits a
+            // Machine-readable capability report. Emits a
             // single-line `{"capabilities":[…]}` and nothing else.
             as_json = true;
         } else if (std.mem.startsWith(u8, arg, "-")) {
@@ -159,11 +158,11 @@ pub fn cmdDoctor(allocator: std.mem.Allocator, cmd_args: []const []const u8) !vo
     const zig_check = checkZig(arena, scope.dir);
     const python_check = checkPython(arena);
 
-    // `--json`: emit the studio's capability report from the toolchain
+    // `--json`: emit the capability report from the toolchain
     // checks and the provider doctors, and stop — no human report. The python
     // item is fixable via `labelle install python` (cli#291); zig stays a
-    // non-fixable status row (the gate treats non-fixable as satisfied, so
-    // it renders their status without offering an install button).
+    // non-fixable status row (consumers treat non-fixable as satisfied, so
+    // they show its status without offering an install).
     //
     // Inside a project, and unless `--core-only`, every provider doctor runs
     // with `--json` and its captured capability joins the document (RFC
@@ -535,9 +534,8 @@ test "doctor: run from a project subdirectory, both halves use the project root"
     if (outside.root == null) try std.testing.expectEqualStrings(loose, outside.dir);
 }
 
-/// The `--json` capability report is a cross-repo contract with
-/// labelle-studio's ToolchainGate (src/services/doctor.ts zod schema). Pin
-/// its shape so a drift breaks CI here, not the studio at runtime.
+/// The `--json` capability report is a machine-readable contract. Pin
+/// its shape so a drift breaks CI here, not a consumer at runtime.
 pub const JsonReportSpec = struct {
     test "doctor --json emits the core's zig and python capabilities, python optional" {
         const testing = std.testing;
@@ -550,7 +548,7 @@ pub const JsonReportSpec = struct {
         try writeJsonReport(&w, arena.allocator(), zig_check, python_check, null);
         const line = w.buffered();
 
-        // Exactly one line (the studio extractor is line-based).
+        // Exactly one line (line-based readers rely on it).
         try testing.expectEqual(@as(usize, 1), std.mem.count(u8, line, "\n"));
 
         var parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, line, .{});

@@ -181,6 +181,12 @@ A `bundle` hook's context also carries `build_number` when the user passed
 core packager): the provider that packages its target is the one that stamps
 the number, so it would otherwise be dropped. The key is **absent** — not
 null — for every other step's hooks and for a `bundle` without the flag.
+It is only ever the `--build-number` flag's value: `.build_number` in
+`project.labelle` is used only by the core desktop packager (macOS
+`CFBundleVersion`) and never reaches a provider, even when it is set and the
+flag is not (cli#558). The field accepts Apple's dotted `a.b.c` shape, which
+an integer-only scheme such as Android's `versionCode` cannot take, so a
+provider derives its own number unless the user passes the flag.
 `build_number` is a contract `1.1.0` key: a provider whose `command_contract`
 range stops below `1.1.0` receives the `1.0.0` wire without it (see
 [wire versions and negotiation](provider-contract-v1.md#wire-versions-and-negotiation)).
@@ -253,13 +259,13 @@ in a fresh per-invocation directory, where it may write
 
 to contribute to the environment of everything that runs after it in the
 same command: the core generation itself (the `labelle-assembler generate`
-process, so a `before generate` hook can steer what is generated), the
-generation-time fingerprint pass (`zig build --list-steps`), the core compile, and every later hook and replacement. The
-build of a provider's own tool never sees it. This is how a provider that
-provisions a toolchain hands it to the build without the CLI knowing the
-toolchain: a `before generate` hook is early enough for the fingerprint
-pass, which already configures the generated build; an `after generate` hook
-(which can see the fetched dependency tree) reaches the compile onward.
+process, so a `before generate` hook can steer what is generated), the core
+compile, and every later hook and replacement. The build of a provider's own
+tool never sees it. This is how a provider that provisions a toolchain hands
+it to the build without the CLI knowing the toolchain: `labelle generate`
+runs no `zig build` of the generated tree, so a `before generate` or an
+`after generate` hook (which can see the fetched dependency tree) both reach
+the compile onward.
 
 - Contributions merge in hook execution order and override the inherited
   environment; two hooks setting one name to different values is an error
@@ -279,7 +285,7 @@ pass, which already configures the generated build; an `after generate` hook
 - On wire `1.6.0` the **target owner**'s `before generate` and `before
   build` hooks may also write `"build_options": [{"name": "device",
   "value": "true"}]`: each becomes `-D<name>=<value>` after the CLI's own
-  arguments on the fingerprint pass and the core compile. Any other hook,
+  arguments on the core compile. Any other hook,
   or an owner capped below `1.6.0`, may not send the key; `optimize` and
   `target` are the CLI's.
 
@@ -362,8 +368,8 @@ build` hook signed, stripped or patched in `zig-out/` is what runs.
   child's stdio is inherited exactly as for provider commands.
 - `labelle android …` left with cli#405 and `labelle ios …` with RFC cli#471
   I5: neither is a built-in, and `--platform=android` / `--platform=ios` run
-  the ordinary hook points of their pinned provider
-  ([labelle-ios](https://github.com/labelle-toolkit/labelle-ios) for `ios`).
+  the ordinary hook points of their pinned provider (`ios` has none at the
+  moment: labelle-ios, which declared it, is being archived).
 - Every provider target must replace `run` (`NoRunReplacement`, [provider
   targets](provider-targets.md#labelle-run)); the core has no launch of its
   own for any of them.
@@ -474,9 +480,9 @@ pairs of `--scene`/`--screenshot`/`--after`, the `--` arguments and the
 timeout, while a planted host-launch sentinel that the unreplaced run does
 execute never runs; a provider capped below `1.2.0` getting neither key and
 the one `note:` line), contract `1.3.0` environment contributions (a
-`before generate` hook's `env_file` reaching the fingerprint pass — the
-generated build's configure step logs what it sees, under a `labelle
-generate` that runs no compile — then the compile and the later hooks,
+`before generate` hook's `env_file` reaching the compile — the generated
+build's configure step logs what it sees, and a `labelle generate` logs
+nothing because it configures nothing — and the later hooks,
 never the provider's own tool build, which panics if it does; a hook
 removed between two builds leaving nothing; a malformed, empty or reserved
 contribution failing before any compile and naming the hook; a failing

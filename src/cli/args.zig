@@ -118,7 +118,7 @@ pub const ParsedArgs = struct {
     // `human` (default; spinner during compile/link on TTY stderr, plus
     // slow "still working" heartbeat lines during resolve/generate on
     // stderr whether piped or not), `json`
-    // (NDJSON records on stdout for studio/CI), or `off`. The live status
+    // (NDJSON records on stdout for tools/CI), or `off`. The live status
     // file `.labelle/<target>/.build-progress.json` is written in every
     // mode (that's what `labelle status` reads).
     progress_mode: progress.Mode = .human,
@@ -134,8 +134,9 @@ pub const ParsedArgs = struct {
     /// `LABELLE_ALLOW_OLDER_CLI=1` env form.
     allow_older_cli: bool = false,
     // `labelle bundle --build-number <n>` (cli#363): pins `CFBundleVersion`.
-    // Already validated by the parser; `null` = derived from `.version` —
-    // see `bundle.resolveBuildVersion`.
+    // Already validated by the parser; `null` defers to `.build_number` in
+    // project.labelle, then the rule derived from `.version` — see
+    // `bundle.resolveBuildVersion`.
     bundle_build_number: ?[]const u8 = null,
     bundle_video_tools: ?[]const u8 = null,
 };

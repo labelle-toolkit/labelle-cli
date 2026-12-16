@@ -109,6 +109,9 @@ jobs:
       - name: Provider watch session subprocess regression (run --watch)
         run: python test/provider_watch_e2e.py
 
+      - name: Watch session stopped mid-compile leaves no orphan (cli#501)
+        run: python test/provider_watch_compile_cancel_e2e.py
+
       - name: Plugin compatibility pipeline regression
         if: runner.os != 'Windows'
         run: python3 test/plugin_compat_e2e.py
@@ -258,7 +261,7 @@ jobs:
             rm -rf test-docker &&
             mkdir -p test-docker && cd test-docker &&
             ../labelle-cli/zig-out/bin/labelle init docker_test \
-              --backend=raylib --ecs=zig_ecs \
+              --backend=bgfx --ecs=zig_ecs \
               --core-version="local:../../labelle-core" \
               --engine-version="local:../../labelle-engine" \
               --gfx-version="local:../../labelle-gfx" \
@@ -269,7 +272,7 @@ jobs:
             # D5 diagnostic, and no generated tree.
             { ../../labelle-cli/zig-out/bin/labelle build --docker --platform=probe-target > refused.log 2>&1; test $? -eq 1; } &&
             grep -q -- '--docker builds the `desktop` target only' refused.log &&
-            test ! -d .labelle/raylib_probe-target &&
+            test ! -d .labelle/bgfx_probe-target &&
             # A desktop cross build: the Windows target needs no system
             # libraries in the container. Gamepad off: the SDL2 gamepad source
             # would need the host's SDL2 for that target.
@@ -277,7 +280,7 @@ jobs:
             sed -i 's|\.plugins = \.{},|.plugins = .{},\n    .gamepad = .none,|' project.labelle &&
             grep -q '\.gamepad = \.none' project.labelle &&
             ../../labelle-cli/zig-out/bin/labelle build --docker --target=x86_64-windows &&
-            test -f .labelle/raylib_desktop/zig-out/bin/docker_test.exe &&
+            test -f .labelle/bgfx_desktop/zig-out/bin/docker_test.exe &&
             echo "Docker desktop cross build produced docker_test.exe"
           )
           # Backoff spans ~9 minutes. GitHub throttles tarball fetches from
@@ -387,7 +390,7 @@ jobs:
           attempt() (
             rm -rf test-projects &&
             mkdir -p test-projects && cd test-projects &&
-            ../labelle-cli/zig-out/bin/labelle init test_game --backend=raylib --ecs=zig_ecs \
+            ../labelle-cli/zig-out/bin/labelle init test_game --backend=bgfx --ecs=zig_ecs \
               --core-version="local:../../labelle-core" \
               --engine-version="local:../../labelle-engine" \
               --gfx-version="local:../../labelle-gfx" \
@@ -395,7 +398,7 @@ jobs:
               --assembler-version="local:../../labelle-assembler" &&
             cd test_game &&
             ../../labelle-cli/zig-out/bin/labelle generate &&
-            cd .labelle/raylib_desktop &&
+            cd .labelle/bgfx_desktop &&
             zig build
           )
           # Backoff spans ~9 minutes. GitHub throttles tarball fetches from
@@ -441,13 +444,13 @@ jobs:
           attempt() (
             rm -rf test-projects-released &&
             mkdir -p test-projects-released && cd test-projects-released &&
-            ../labelle-cli/zig-out/bin/labelle init cold_game --backend=raylib --ecs=zig_ecs &&
+            ../labelle-cli/zig-out/bin/labelle init cold_game --backend=bgfx --ecs=zig_ecs &&
             echo "── scaffolded project.labelle ──" &&
             cat cold_game/project.labelle &&
             grep -Eq '\.y_axis[[:space:]]*=' cold_game/project.labelle &&
             cd cold_game &&
             ../../labelle-cli/zig-out/bin/labelle generate &&
-            cd .labelle/raylib_desktop &&
+            cd .labelle/bgfx_desktop &&
             zig build
           )
           # Backoff spans ~9 minutes. GitHub throttles tarball fetches from
@@ -493,7 +496,7 @@ jobs:
           # (fake-other-plugin) has no manifest — exercises the
           # manifest-less plugin path too. ---
           "$CLI" generate
-          test -f .labelle/raylib_desktop/state_machines/probe_machine.zig
+          test -f .labelle/null_desktop/state_machines/probe_machine.zig
           echo "OK: happy path copied state_machines/probe_machine.zig"
           rm -rf .labelle labelle.lock
 
@@ -513,7 +516,7 @@ jobs:
             echo "FAIL: multi-extension same-plugin pattern should have succeeded"
             exit 1
           fi
-          test -f .labelle/raylib_desktop/state_machines/probe_machine.zig
+          test -f .labelle/null_desktop/state_machines/probe_machine.zig
           echo "OK: multi-extension same-plugin pattern accepted"
           cp fake-fsm-plugin/plugin.labelle.orig fake-fsm-plugin/plugin.labelle
           rm -rf .labelle labelle.lock
@@ -647,10 +650,9 @@ jobs:
     # Subprocess-level e2e for the `build --progress=json` feed: spawns
     # the real built CLI on a scaffolded fixture (zig build test-e2e,
     # test/progress_e2e.zig). The fixture pins core/engine/gfx/cli/
-    # assembler as `local:` versions (same pattern as the
-    # versions-integration job), so no GitHub-release package fetching
-    # happens at test time; backend deps (raylib-zig) still come from
-    # zig's package manager, exactly as in versions-integration.
+    # assembler and the headless null backend as `local:` versions (same
+    # pattern as the versions-integration job), so no GitHub-release
+    # package fetching happens at test time.
     steps:
       - name: Checkout labelle-cli
         uses: actions/checkout@v4
@@ -681,9 +683,10 @@ jobs:
           repository: labelle-toolkit/labelle-assembler
           ref: main
           path: labelle-assembler
-      # The `labelle run` exit-status e2e (cli#390, test/run_exit_e2e.zig)
-      # drives a headless game: its fixture pins the null backend `local:`
-      # to this checkout so the backend never comes from a release fetch.
+      # Both e2e fixtures (progress feed and the `labelle run` exit-status
+      # e2e, cli#390, test/run_exit_e2e.zig) build a headless game: they pin
+      # the null backend `local:` to this checkout so the backend never
+      # comes from a release fetch.
       - uses: actions/checkout@v4
         with:
           repository: labelle-toolkit/labelle-null
@@ -695,24 +698,15 @@ jobs:
         with:
           version: 0.17.1
 
-      # Native libs the generated raylib desktop game compiles against
-      # (same set as the versions-integration job).
-      - name: Install system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libgl1-mesa-dev libx11-dev libxcursor-dev libxrandr-dev \
-            libxinerama-dev libxi-dev libxext-dev libxfixes-dev \
-            libwayland-dev libxkbcommon-dev libasound2-dev libsdl2-dev
-
+      # No system dependencies: the null backend links nothing native.
       - name: Build CLI
         run: cd labelle-cli && zig build
 
       - name: Build assembler
         run: cd labelle-assembler && zig build
 
-      # Generous timeout: a cold raylib build is ~1 min on a warm zig
-      # cache, several minutes cold — plus the forced-failure rebuild.
+      # Generous timeout: a cold game build takes minutes on a cold zig
+      # cache, plus the forced-failure rebuild.
       - name: Run progress-feed subprocess e2e
         timeout-minutes: 30
         run: |

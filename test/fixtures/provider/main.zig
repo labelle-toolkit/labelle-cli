@@ -151,7 +151,7 @@ pub fn main(init: std.process.Init) !u8 {
     // `gen=<n> data=<bin/data.txt as published>` to `watch.log` in its
     // step output directory — reading the PUBLISHED output directory, the
     // way a server would serve it. It exits with the code written to
-    // `PROVIDER_PROBE_WATCH_STOP` (a file path) once that file exists, and
+    // `PROVIDER_PROBE_WATCH_STOP` (a file path) once that file is non-empty, and
     // with 3 after two minutes. `PROVIDER_PROBE_WATCH_CHILD=<marker>`
     // makes it start a lingering grandchild first (see `linger`).
     if (invocation == .object and ctx.value.object.get("run") != null) {
@@ -336,15 +336,21 @@ fn watchServer(init: std.process.Init, a: std.mem.Allocator, output: []const u8,
             }
         } else |_| {}
         if (stop_path) |path| {
-            if (std.Io.Dir.cwd().readFileAlloc(io, path, a, .limited(16))) |code| {
-                // `timeout`: stop the way a server's own `--timeout` deadline
-                // would, reporting it through `run.outcome_file` (wire
-                // 1.5.0+, cli#473), and exit 0.
-                if (std.mem.eql(u8, std.mem.trim(u8, code, " \r\n"), "timeout")) {
-                    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = outcome_file orelse return 9, .data = "timeout\n" });
-                    return 0;
+            if (std.Io.Dir.cwd().readFileAlloc(io, path, a, .limited(16))) |raw| {
+                // The suite writes the stop file non-atomically (create, then
+                // write), so an empty read means "not written yet": keep
+                // polling rather than exit 0 early (cli#552).
+                const code = std.mem.trim(u8, raw, " \r\n");
+                if (code.len != 0) {
+                    // `timeout`: stop the way a server's own `--timeout`
+                    // deadline would, reporting it through
+                    // `run.outcome_file` (wire 1.5.0+, cli#473), and exit 0.
+                    if (std.mem.eql(u8, code, "timeout")) {
+                        try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = outcome_file orelse return 9, .data = "timeout\n" });
+                        return 0;
+                    }
+                    return std.fmt.parseInt(u8, code, 10) catch 0;
                 }
-                return std.fmt.parseInt(u8, std.mem.trim(u8, code, " \r\n"), 10) catch 0;
             } else |_| {}
         }
         io.sleep(std.Io.Duration.fromMilliseconds(50), .awake) catch {};

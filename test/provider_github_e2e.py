@@ -323,7 +323,9 @@ with tempfile.TemporaryDirectory(prefix="labelle-github-") as temp:
         (public_shim / "curl").write_text(f"""#!{sys.executable}
 import sys
 open({str(public_log)!r}, "a").write(sys.argv[-1] + "\\n")
-sys.stdout.write(open({str(public_doc)!r}).read())
+# Like curl: the body, then the `--write-out` status line the CLI asks for.
+write_out = sys.argv[sys.argv.index("--write-out") + 1]
+sys.stdout.write(open({str(public_doc)!r}).read() + write_out.replace("%{{http_code}}", "200"))
 """)
         (public_shim / "curl").chmod(0o755)
         online = {"LABELLE_OFFLINE": "", "PATH": str(public_shim) + os.pathsep + env.get("PATH", "")}
@@ -379,7 +381,7 @@ sys.stdout.write(open({str(public_doc)!r}).read())
             record_path.unlink()
             err = run("build", "--platform=other-target", code=1).stderr
             assert "(registry: public-owner)" in err and "The provider registry lists package 'public-owner'" in err, err
-            assert public_log.read_text().count("\n") == 1, err
+            assert public_log.read_text() == "https://raw.githubusercontent.com/labelle-toolkit/labelle-registry/main/providers.v3.json\n", err
             lock.write_text(accepted_lock)
             record_path.write_text(good_record)
         finally:

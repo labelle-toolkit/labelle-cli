@@ -2,7 +2,7 @@
 //!
 //! One event source, three access modes:
 //!   - `--progress=json` — one NDJSON record per line on **stdout** for
-//!     programmatic consumers (labelle-studio's `spawn_build`, CI).
+//!     programmatic consumers (IDE integrations, CI).
 //!     Stream contract (cli#320): pure NDJSON on stdout is guaranteed
 //!     for `build` ONLY. `labelle run` spawns the game with inherited
 //!     stdout, so during the run phase the game's own log lines share
@@ -11,7 +11,7 @@
 //!   - a live status file `.labelle/<target>/.build-progress.json`,
 //!     atomically rewritten (temp + rename) with the CURRENT record so any
 //!     unrelated process can read build state mid-flight (`labelle status`,
-//!     studio's fs bridge). Written in ALL modes.
+//!     tooling). Written in ALL modes.
 //!   - the default human mode — a live indicator on stderr: a single-line
 //!     spinner during the otherwise-silent `zig build` compile/link gap
 //!     (TTY only — \r rewriting is meaningless in a pipe), and
@@ -29,7 +29,7 @@
 //! server stops, a `failed` record follows that `done`
 //! (`Reporter.reviseDoneAsFailed`) so the feed ends with the CLI's outcome.
 //!
-//! Record schema (stable; additive changes only — studio#28 consumes it):
+//! Record schema (stable; additive changes only — machine consumers rely on it):
 //!   { "phase":"resolve|generate|compile|link|run|done|failed",
 //!     "step":int?, "total":int?, "percent":float?,
 //!     "detail":"...", "elapsed_ms":int,
@@ -43,7 +43,7 @@
 //! https://github.com/ziglang/zig/issues/24722 (fix PR
 //! https://github.com/ziglang/zig/pull/24733): the schema, the parser,
 //! and this module need no changes when it lands — counts start flowing
-//! on their own. Consumers (labelle-studio#28) should treat the three
+//! on their own. Consumers should treat the three
 //! fields as phase-only until then.
 
 const std = @import("std");
@@ -881,7 +881,7 @@ pub const AtomicStatusFileSpec = struct {
 
 /// Integration-ish: drive the reporter through a fake build and assert the
 /// status file advances through the phases and lands terminal — the exact
-/// contract `labelle status` and studio#28 rely on.
+/// contract `labelle status` and machine consumers rely on.
 pub const ReporterPipelineSpec = struct {
     fn readPhase(io: std.Io, allocator: std.mem.Allocator, path: []const u8) ![]u8 {
         const raw = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(64 * 1024));

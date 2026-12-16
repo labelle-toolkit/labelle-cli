@@ -15,9 +15,8 @@ Built-ins take precedence, followed by package namespaces, then directory
 shorthand. A package cannot claim a built-in namespace. No platform word
 is reserved any more: `android` left the list with its extraction
 (cli#405; the `android` package declares it as its namespace), `wasm` with
-the legacy browser commands (RFC cli#466 PR B), and `ios` when iOS moved
-into [labelle-ios](https://github.com/labelle-toolkit/labelle-ios) (RFC
-cli#471 I5). Their targets resolve like any other, through the pinned
+the legacy browser commands (RFC cli#466 PR B), and `ios` when iOS left the
+core (RFC cli#471 I5; iOS has no provider at the moment). Their targets resolve like any other, through the pinned
 provider that declares them ([provider targets](provider-targets.md)). A first word that is no
 built-in, no pinned package's namespace and no directory is an unknown
 command; when the cached schema-2 registry names a package declaring it as
@@ -173,7 +172,7 @@ declare no `doctor` command.
   ignores it); a doctor that rejects it fails its own check, like any failed
   doctor, and the others still run. With `--core-only`, or outside a
   project, nothing is fixed.
-- `--json` (the studio capability report, RFC cli#466 D7) passes `--json` to
+- `--json` (the machine-readable capability report, RFC cli#466 D7) passes `--json` to
   every provider doctor and captures its stdout; the core owns stdout and
   prints one document, `{"capabilities":[...]}`. A provider prints one
   capability object, `{"id","required","ok","items":[{"id","name","ok",

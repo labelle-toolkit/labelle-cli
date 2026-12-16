@@ -131,7 +131,7 @@ For users with existing installations (e.g. binary in `/usr/local/bin/`):
 
 Of the options considered, **the CLI rewrites the dependency path at generation time** is the recommended approach:
 
-- During `labelle run`, the CLI already runs a generator that produces project files in the `.labelle/` directory, under per-target subdirectories (e.g. `.labelle/raylib_desktop/`, `.labelle/raylib_wasm/`). These generated files are ephemeral and gitignored — they are not committed to the repository.
+- During `labelle run`, the CLI already runs a generator that produces project files in the `.labelle/` directory, under per-target subdirectories (e.g. `.labelle/bgfx_desktop/`, `.labelle/bgfx_wasm/`). These generated files are ephemeral and gitignored — they are not committed to the repository.
 - The generator sets `labelle-core`'s path to the versioned managed location (e.g. `~/.labelle/packages/labelle-core/v0.52.0/`) in the generated output.
 - This avoids symlinks (which behave differently on Windows) and environment variables (which add setup burden).
 - The engine's source `build.zig.zon` keeps its relative `../labelle-core` path for monorepo development — only the generated version used by consumers gets the rewritten path.

@@ -41,6 +41,7 @@ const args_mod = @import("args.zig");
 const provider_contract = @import("provider_contract.zig");
 const provider_github = @import("provider_github.zig");
 const provider_hooks = @import("provider_hooks.zig");
+const bundle = @import("bundle.zig");
 const ParsedArgs = args_mod.ParsedArgs;
 
 const args_resolve = @import("pipeline/args_resolve.zig");
@@ -145,6 +146,13 @@ pub fn run(allocator: std.mem.Allocator, parsed_args: ParsedArgs) !u8 {
     };
     const project_root = resolved.project_root;
     const provisional = resolved.provisional;
+    // A core `labelle bundle` writes `.build_number` into Info.plist after
+    // the whole generate + build; the parser already checked
+    // `--build-number`, so check the project field here too, before any of
+    // that runs (cli#547). Provider targets do not read the field.
+    if (command == .bundle_cmd and provisional.is_core) {
+        _ = bundle.checkExplicitBuildNumber(parsed.build_number, parsed_args.bundle_build_number) catch return 1;
+    }
 
     // (Provider discovery, the ownership check of the provisional target
     // and the hook plans are computed further down, right after the package
@@ -224,7 +232,7 @@ pub fn run(allocator: std.mem.Allocator, parsed_args: ParsedArgs) !u8 {
 
     // One event source, three access modes: NDJSON on stdout
     // (`--progress=json`), the atomically-rewritten status file (all
-    // modes; read by `labelle status` + studio), and a live indicator on
+    // modes; read by `labelle status` + tools), and a live indicator on
     // stderr (default human mode — a TTY-only spinner while `zig build`
     // runs, "still working" heartbeat lines while the assembler child
     // owns stderr during resolve/generate, cli#321). Enabled for the

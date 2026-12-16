@@ -5,7 +5,7 @@
 # PATH/env wiring. These jobs exercise the REAL provisioning commands
 # (`labelle install zig` / `install python`) from a bare runner on the two
 # platforms the managed toolchain targets, plus the doctor --json contract
-# the studio's ToolchainGate consumes.
+# that machine consumers read.
 #
 # A target's own toolchain (the browser one included) is its provider's to
 # provision and validate from zero: see the provider package's CI.

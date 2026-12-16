@@ -64,7 +64,7 @@ Every field below is required on the wires that define it, except the optional `
 | `zig_executable` | Absolute host compiler filename |
 | `optimize` | `Debug`, `ReleaseSafe`, `ReleaseFast`, or `ReleaseSmall` |
 | `progress` | `human`, `json`, or `off` |
-| `build_number` | **Optional**, **wire `1.1.0`+**: the non-empty `labelle bundle --build-number` value, present only in a `bundle`-step hook's context when the user passed it and the negotiated wire is `1.1.0` or newer; absent (never null) otherwise, and an error on any other invocation or on a `1.0.0` context |
+| `build_number` | **Optional**, **wire `1.1.0`+**: the non-empty `labelle bundle --build-number` value, present only in a `bundle`-step hook's context when the user passed it and the negotiated wire is `1.1.0` or newer; absent (never null) otherwise, and an error on any other invocation or on a `1.0.0` context. It is only ever the flag's value: `.build_number` in `project.labelle` is used only by the core desktop packager and never reaches a provider (cli#558) |
 | `target_dir` | **Wire `1.2.0`+, required there**: on a hook, the absolute generated target directory (`.labelle/<backend>_<target>/`), the same for every step whatever `output_dir` is; null on a command. The key doesn't exist below `1.2.0`, not even as null |
 | `run` | **Optional**, **wire `1.2.0`+**: present on every `run`-step hook context (any phase) and absent (never null) everywhere else. An object with the required keys `env`, `args` and `timeout_ms`, plus `watch` from wire `1.3.0` and `outcome_file` from wire `1.5.0` (see below) |
 | `cache_dir` | **Wire `1.3.0`+, required there, never null**: the provider's persistent cache directory, on every context (commands and hooks). See [Provider cache](#provider-cache). The key doesn't exist below `1.3.0` |
@@ -126,7 +126,7 @@ From wire `1.6.0` the file may also carry `build_options`, the Zig build options
 - **Shape.** Each entry has exactly `name` and `value`. Names match `[A-Za-z_][A-Za-z0-9_-]*` and appear once per file (case-sensitive, like Zig's own options); values are strings without a NUL byte or a line break.
 - **CLI-owned options.** `optimize` (the CLI passes `-Doptimize` from `--optimize` or the owner's `target_defaults`) and `target` (`--docker --target`) are refused in the file: `build option 'optimize' is owned by the CLI (it passes -Doptimize itself)`. When the argv is assembled, a contributed option the CLI's own arguments already set fails the command before the zig invocation, naming both: `labelle: build option '-D<name>=<value>' from hook '<package>/<id>' conflicts with the CLI's '-D<name>=...'`.
 - **Merge.** As for `set`: hook execution order, then list order; two hooks giving one option different values is `labelle: hook environment conflict: build option '-D<name>' is set to different values by hooks '<a>' and '<b>'`; the same value twice is fine.
-- **Scope.** The options follow the CLI's own arguments, in that order, on every later `zig build` of the same build: the generation-time fingerprint pass (`zig build --list-steps -D...`, which a `before generate` contribution reaches and a `before build` one does not) and the core compile (`zig build -Doptimize=ReleaseFast -Ddevice=true`), watched rebuilds included (each starts over, like the environment). They never reach a hook's process, a provider's own tool build or the game. A `replace build` hook stands in for the compile, so there the options reach only the fingerprint pass. A watched rebuild whose options changed publishes normally: the running replacement's environment is what a session compares, not the options.
+- **Scope.** The options follow the CLI's own arguments, in that order, on the core compile of the same build (`zig build -Doptimize=ReleaseFast -Ddevice=true`), watched rebuilds included (each starts over, like the environment). They never reach a hook's process, a provider's own tool build or the game. A `replace build` hook stands in for the compile, so there the options reach no `zig build` of the core (`labelle generate` runs none: the assembler's `build.zig.zon` fingerprint is valid as emitted, cli#507). A watched rebuild whose options changed publishes normally: the running replacement's environment is what a session compares, not the options.
 
 **Merge.** Contributions apply in hook execution order (phases, `after_hooks` edges, then qualified ID) and accumulate across the phases of one build:
 
@@ -137,9 +137,9 @@ From wire `1.6.0` the file may also carry `build_options`, the Zig build options
 
 **Freshness.** The environment is built for each build from the inherited environment plus the contributions of the hooks that ran in that build; a watched rebuild starts over. A hook a replan removed leaves nothing behind. A watched rebuild that fails, at any stage, keeps the environment of the last successful build (the one being served, and the one the session's `after run` hooks get); only a rebuild that succeeds replaces it.
 
-**Scope.** The merged environment reaches every later zig invocation and hook process of the same command: the core generation itself (the `labelle-assembler generate` process, so a `before generate` contribution can steer what is generated; labelle-web's `LABELLE_WASM_THREADS`, labelle-web#24), the generation-time fingerprint pass (`zig build --list-steps`, which configures the generated build and so is the first toolchain consumer: a `before generate` contribution reaches it, an `after generate` one does not), the core `zig build` compile, and every later hook and replacement (`after generate`, `before`/`replace`/`after build`, `bundle` and `run` hooks). It never reaches the build of a provider's own tool (`zig build <build_step>` in the provider's package), which runs on the plain inherited environment plus the CLI's cache variables, so a provider cannot change how other providers' tools are built. The game the core `labelle run` launches keeps its own environment (the inherited one plus the run options); a provider that must reach the game uses a `run` replacement. The core stages no runtime library beside a built exe: it only merges the contribution into the environment above. Staging one (a DLL next to a desktop exe, say) is a provider's job, in an `after build` hook, which sees the merged environment as the compile did; the `sdl2` provider's `stage` hook copies `SDL2.dll` this way (cli#471 S4).
+**Scope.** The merged environment reaches every later zig invocation and hook process of the same command: the core generation itself (the `labelle-assembler generate` process, so a `before generate` contribution can steer what is generated; labelle-web's `LABELLE_WASM_THREADS`, labelle-web#24), the core `zig build` compile (`labelle generate` runs no `zig build` of the generated tree, so a `before generate` and an `after generate` contribution both reach it), and every later hook and replacement (`after generate`, `before`/`replace`/`after build`, `bundle` and `run` hooks). It never reaches the build of a provider's own tool (`zig build <build_step>` in the provider's package), which runs on the plain inherited environment plus the CLI's cache variables, so a provider cannot change how other providers' tools are built. The game the core `labelle run` launches keeps its own environment (the inherited one plus the run options); a provider that must reach the game uses a `run` replacement. The core stages no runtime library beside a built exe: it only merges the contribution into the environment above. Staging one (a DLL next to a desktop exe, say) is a provider's job, in an `after build` hook, which sees the merged environment as the compile did; the `sdl2` provider's `stage` hook copies `SDL2.dll` this way (cli#471 S4).
 
-**No silent bypass.** A build path that cannot carry a provider's contribution or its optimize default refuses before any hook, generation or build, naming the hook or package. `--docker` builds in a container the contributions never reach, so a `build`, `run` or `bundle` (any command that reaches the container build) whose plan has a hook that may contribute (one in a contributing slot whose provider negotiates `1.3.0` or newer) is refused; `labelle generate --docker` is not, since it stops after generation and its host-side fingerprint pass gets the contributions, and neither is a build the target owner replaces, since its `replace build` hook gets them like every hook: `--docker doesn't carry provider environment contributions; build without --docker`. (`--docker` does pass the effective optimize mode as `-Doptimize`.) The legacy `labelle ios` subcommand, which ran its own `zig build` carrying neither and was refused for both, left the core with RFC cli#471 I5; `labelle build --platform=ios` carries both.
+**No silent bypass.** A build path that cannot carry a provider's contribution or its optimize default refuses before any hook, generation or build, naming the hook or package. `--docker` builds in a container the contributions never reach, so a `build`, `run` or `bundle` (any command that reaches the container build) whose plan has a hook that may contribute (one in a contributing slot whose provider negotiates `1.3.0` or newer) is refused; `labelle generate --docker` is not, since it stops after generation, which runs on the host with the contributions, and neither is a build the target owner replaces, since its `replace build` hook gets them like every hook: `--docker doesn't carry provider environment contributions; build without --docker`. (`--docker` does pass the effective optimize mode as `-Doptimize`.) The legacy `labelle ios` subcommand, which ran its own `zig build` carrying neither and was refused for both, left the core with RFC cli#471 I5; iOS has no provider at the moment, and a provider that declares `ios` would carry both like any other target.
 
 ### Run outcome
 
@@ -235,9 +235,20 @@ Move the former platform-specific settings into these files in the platform migr
 ## 4. GitHub manifest and project integrity lock
 
 The agreed registry is a GitHub repository, `labelle-toolkit/labelle-registry`,
-containing `providers.json`. Read it directly from raw GitHub or from a local
-checkout. There is no R2 endpoint, publication service or generated snapshot.
+containing the registry documents described below. Read it directly from raw
+GitHub or from a local checkout. There is no R2 endpoint, publication service
+or generated snapshot.
 This replaces the earlier proposed index/global-lock schema.
+
+The public registry publishes the same releases in two documents on `main`:
+`providers.v3.json` (registry schema 3, below) and `providers.json` (schema 2,
+which CLI 2.x reads). This CLI's default source is `providers.v3.json`; when
+that URL answers HTTP 404, and only then, it reads `providers.json` instead
+and says so. Any other failure is reported as it is. The preview and the lock
+record the URL that was actually read, and a lock or accepted-source record
+naming either URL counts as the public registry. A source given on the
+command line is read as given, with no fallback, except the
+`providers.v3.json` URL itself.
 
 Registry and project integrity lock use the same strict UTF-8 JSON shape:
 
@@ -271,12 +282,13 @@ shape plus a required `registry` key, the registry source that accept read
 ```json
 {
   "schema_version": 2,
-  "registry": "https://raw.githubusercontent.com/labelle-toolkit/labelle-registry/main/providers.json",
+  "registry": "https://raw.githubusercontent.com/labelle-toolkit/labelle-registry/main/providers.v3.json",
   "providers": [ ... ]
 }
 ```
 
-`registry` is the source as given for a URL, and for a local `providers.json`
+`registry` is the URL that was read (for the default source, `providers.json`
+after the HTTP 404 fallback above), and for a local `providers.json`
 its path relative to the project root with `/` separators (absolute only when
 no relative path exists, such as another Windows drive), so a committed lock
 names no machine's home directory. It is one printable line. A schema-1 lock
@@ -442,8 +454,9 @@ example `">=1.0.0 <2.0.0"` (#456). A schema-2 record must not carry it.
   contract version this CLI speaks (`Registry.latestSupported`), still as a
   candidate that `--accept` verifies. A schema-2 document records no range, so
   there the candidate is the newest declaring release, by version alone.
-- CLI 2.x rejects schema 3 (`UnsupportedProviderSchema`), so the
-  public registry can move to it only once the CLIs that read it support it.
+- CLI 2.x rejects schema 3 (`UnsupportedProviderSchema`), so the public
+  registry publishes schema 3 at its own path, `providers.v3.json`, and keeps
+  `providers.json` at schema 2 for CLI 2.x (see the start of §4).
 
 ## 5. Default-package consent
 
@@ -461,7 +474,7 @@ Stop on any failed hook/operation; after hooks run only after success. For `run`
 
 ## 7. Backend agnosticism migration
 
-Keep the mandate: backend names must also leave core. The guard already flags them (`raylib`, `sokol`, `sdl`/`sdl2`, `bgfx`, `wgpu`); their current sites are allowlisted. #411 considered narrowing the mandate and guard to platform and store names until backends are manifest-declared, and rejected it. Narrowing would let new backend branches into core unflagged, and the allowlist already expresses "not yet". The deliverable is [CLI #432](https://github.com/labelle-toolkit/labelle-cli/issues/432), coordinated with assembler #378 and blocked on it: replace the fixed backend enum with a resolved manifest identity, move target-support declarations out of `compatibility.zig`, and replace backend-name branches in `pipeline.zig` with declared capabilities. The shared project schema must accept the identity before consumers switch.
+Keep the mandate: backend names must also leave core. The guard already flags them (`sdl`/`sdl2`, `bgfx`, `wgpu`, and the removed `raylib` and `sokol`); their current sites are allowlisted. #411 considered narrowing the mandate and guard to platform and store names until backends are manifest-declared, and rejected it. Narrowing would let new backend branches into core unflagged, and the allowlist already expresses "not yet". The deliverable is [CLI #432](https://github.com/labelle-toolkit/labelle-cli/issues/432), coordinated with assembler #378 and blocked on it: replace the fixed backend enum with a resolved manifest identity, move target-support declarations out of `compatibility.zig`, and replace backend-name branches in `pipeline.zig` with declared capabilities. The shared project schema must accept the identity before consumers switch.
 
 Keep specific existing sites on the shrinking migration allowlist until replaced; do not claim the guard is complete after moving platform commands alone. Desktop stays a core target, but its renderer is still a manifest-resolved backend. No backward aliases for removed enum/config forms.
 

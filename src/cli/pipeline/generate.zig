@@ -1,10 +1,8 @@
 //! The generate stage: the `generate` hook phases around the core
-//! generation (the ASTC and `--bake` prepasses, `assembler generate`, the
-//! fingerprint pass), and the shader-override re-gate
-//! after the `before generate` hooks.
+//! generation (the ASTC and `--bake` prepasses, `assembler generate`), and
+//! the shader-override re-gate after the `before generate` hooks.
 const std = @import("std");
 const config = @import("../config.zig");
-const runner = @import("../runner.zig");
 const assembler_proc = @import("../assembler_proc.zig");
 const assembler_describe = @import("../assembler_describe.zig");
 const material_toolchain = @import("../material_toolchain.zig");
@@ -93,30 +91,12 @@ pub fn run(cx: *const Context, generate_out: []const u8) !?u8 {
         // (`target_name`/`target_dir` — .labelle/<backend>_<target>/, named by `describe` — are
         // computed up front, before the progress reporter init; see cli#284.)
 
-        // fixFingerprints runs `zig build` locally per emitted target dir to
-        // discover the correct hash. With assembler >=0.14.0 there are two
-        // (`<backend>_<platform>/` and `tests/`); patching only the exe dir
-        // would leave `tests/` with a placeholder fingerprint and break
-        // `labelle test`.
+        // No post-generate fingerprint pass (cli#507): every assembler that
+        // speaks the `generate --target` protocol (7, assembler >= 0.118.0)
+        // emits a `build.zig.zon` fingerprint Zig's manifest check accepts —
+        // CRC32 of the zon's `.name` in the high half, a non-reserved id in
+        // the low half (labelle-assembler#674 pins the rule with a test).
         //
-        // For docker builds we skip the exe target — the host Zig toolchain
-        // may not have the native libs the chosen backend needs (that's why
-        // we're routing through docker in the first place). The tests target
-        // is the exception: it uses the null backend (no native libs), so
-        // host Zig can build it even when --docker is set, and skipping
-        // would leave `labelle test` broken on the host after `labelle build
-        // --docker`. Patch `tests/` directly when present.
-        if (!parsed_args.docker) {
-            try runner.fixFingerprints(allocator, project_dir, cx.output_dir, &hook_site.env);
-        } else {
-            const tests_dir = try std.fs.path.join(allocator, &.{ cx.output_dir, "tests" });
-            defer allocator.free(tests_dir);
-            const tests_build_zig = try std.fs.path.join(allocator, &.{ tests_dir, "build.zig" });
-            defer allocator.free(tests_build_zig);
-            if (std.Io.Dir.cwd().access(config.globalIo(), tests_build_zig, .{})) |_| {
-                try runner.fixFingerprint(allocator, project_dir, tests_dir, &hook_site.env);
-            } else |_| {}
-        }
         // (`labelle.lock` was written before generation — see the provider
         // hook note beside `validatePluginCoreCompat`.)
         std.debug.print("  generated .labelle/{s}/\n", .{cx.target_name});

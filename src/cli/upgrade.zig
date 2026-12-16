@@ -242,9 +242,9 @@ fn upgradeBackend(allocator: std.mem.Allocator, project_dir: []const u8, labelle
 ///                       still reported — omitting it hid required
 ///                       coordinated gfx + backend bumps (cli#336).
 ///   - plugins         → unknown (the CLI has no plugin-latest registry); the
-///                       pin is still reported so studio can display it.
+///                       pin is still reported so a tool can display it.
 ///
-/// Emits `{ "cli": null, "packages": [...] }` under `--json` (studio#7).
+/// Emits `{ "cli": null, "packages": [...] }` under `--json`.
 /// Exits 2 when any pin is behind its target, else 0.
 fn cmdUpgradeCheck(
     allocator: std.mem.Allocator,
@@ -285,10 +285,10 @@ fn cmdUpgradeCheck(
         // Empty version string → not pinned to a specific version.
         const pinned: ?[]const u8 = if (p.version.len > 0) p.version else null;
         // The CLI can't resolve a plugin's latest offline, so `latest` is
-        // null (checked=false); the pin is still surfaced for studio.
+        // null (checked=false); the pin is still surfaced for tools.
         var status = update_check.packageStatus(p.name, pinned, null);
         // A `local:`/`@` plugin repo is a dev override — flag it distinctly
-        // so studio can tell "local checkout" from "remote, latest unknown".
+        // so a tool can tell "local checkout" from "remote, latest unknown".
         if (p.isLocal()) status.@"error" = update_check.err_local_override;
         try packages.append(allocator, status);
     }
