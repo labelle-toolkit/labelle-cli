@@ -141,15 +141,34 @@ fn compatWarnings(cfg: project_config.ProjectConfig, comptime emit: bool) u8 {
 }
 
 /// True when `pin` reads as a version (`1.2.3`, `v1.2`, `1.30.0-rc1`) rather
-/// than a git ref. A commit SHA or a branch name has no `.` after a leading
-/// number, so the major-line comparison would read noise out of it (cli#531):
-/// a SHA's digit run is not a major version.
+/// than a git ref (cli#531): a SHA's digit run is not a major version.
+///
+/// The shape is strict: an optional `v`/`V`, a numeric core of at least two
+/// dot-separated digit runs, then optionally `-<prerelease>` (letters,
+/// digits, `.`, `-`). Anything else after the core is a ref, so a dotted
+/// branch such as `4.0/feature` is not taken for engine 4.
 pub fn isVersionPin(pin: []const u8) bool {
     const body = if (pin.len > 0 and (pin[0] == 'v' or pin[0] == 'V')) pin[1..] else pin;
-    if (body.len == 0 or !std.ascii.isDigit(body[0])) return false;
     var i: usize = 0;
-    while (i < body.len and std.ascii.isDigit(body[i])) : (i += 1) {}
-    return i < body.len and body[i] == '.';
+    var parts: usize = 0;
+    while (true) {
+        const start = i;
+        while (i < body.len and std.ascii.isDigit(body[i])) : (i += 1) {}
+        if (i == start) return false; // empty or non-numeric component
+        parts += 1;
+        if (i < body.len and body[i] == '.') {
+            i += 1;
+            continue;
+        }
+        break;
+    }
+    if (parts < 2) return false;
+    if (i == body.len) return true;
+    if (body[i] != '-' or i + 1 == body.len) return false;
+    for (body[i + 1 ..]) |c| {
+        if (!std.ascii.isAlphanumeric(c) and c != '.' and c != '-') return false;
+    }
+    return true;
 }
 
 /// The migration guide for a `cli` pin on an older major line than this
@@ -479,6 +498,20 @@ test "compatWarnings: a commit SHA or branch pin is skipped, not judged as a ver
     try std.testing.expect(!isVersionPin("1234567"));
     try std.testing.expect(!isVersionPin("main"));
     try std.testing.expect(!isVersionPin(""));
+    // Only the numeric core plus an optional `-<prerelease>`: a dotted
+    // branch must not pass for a version (cli#539 review).
+    try std.testing.expect(isVersionPin("V1.2.3"));
+    try std.testing.expect(isVersionPin("1.30.0-rc.1"));
+    try std.testing.expect(!isVersionPin("4.0/feature"));
+    try std.testing.expect(!isVersionPin("4.0.x"));
+    try std.testing.expect(!isVersionPin("123.abc"));
+    try std.testing.expect(!isVersionPin("1.2.3-"));
+    try std.testing.expect(!isVersionPin("1.2.3-rc/1"));
+    try std.testing.expect(!isVersionPin("1."));
+    try std.testing.expect(!isVersionPin("1..2"));
+    try std.testing.expect(!isVersionPin("v"));
+    try std.testing.expect(!isVersionPin("abcdef1"));
+    try std.testing.expect(!isVersionPin("release-4"));
 }
 
 test "parseVersion: patch is parsed and ordering compares it" {

@@ -32,6 +32,8 @@ const TRIM_AWARE_GFX: compatibility.Version = .{ .major = 1, .minor = 30, .patch
 /// say nothing rather than cry wolf.
 fn rendererIgnoresTrim(pinned: []const u8) bool {
     if (project_config.isLocalVersion(pinned)) return false;
+    // Nor does a commit SHA or branch pin: `abcdef1` would parse as 1.0.0.
+    if (!compatibility.isVersionPin(pinned)) return false;
     return compatibility.parseVersion(pinned).olderThan(TRIM_AWARE_GFX);
 }
 
@@ -343,6 +345,13 @@ test "rendererIgnoresTrim: a local gfx checkout is never flagged" {
     // `local:` has no semver train; parsing it yields 0.0, which would warn
     // on every pack against a local gfx that may well carry the fix.
     try std.testing.expect(!rendererIgnoresTrim("local:../labelle-gfx"));
+}
+
+test "rendererIgnoresTrim: a commit SHA or branch gfx pin is never flagged (cli#531)" {
+    // A short SHA's digits parse as 1.0.0, older than the fix, and warned.
+    try std.testing.expect(!rendererIgnoresTrim("abcdef1"));
+    try std.testing.expect(!rendererIgnoresTrim("97b146a1c59c57c4088d911671e289ba880a2fae"));
+    try std.testing.expect(!rendererIgnoresTrim("main"));
 }
 
 test "rendererIgnoresTrim: later releases are fine" {

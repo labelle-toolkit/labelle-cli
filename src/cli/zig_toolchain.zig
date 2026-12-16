@@ -957,7 +957,7 @@ test "zigVersionForEngine: engine 1-4 -> Zig 0.16.0, engine 5 -> Zig 0.17.1, unk
     }
     // A commit SHA or branch pin is no engine major either (cli#531), even
     // when its digits alone would read as one.
-    for ([_][]const u8{ "abcdef1", "fffff5f", "97b146a1c59c57c4088d911671e289ba880a2fae", "release-4" }) |ev| {
+    for ([_][]const u8{ "abcdef1", "fffff5f", "97b146a1c59c57c4088d911671e289ba880a2fae", "release-4", "4.0/feature" }) |ev| {
         try testing.expect(zigVersionForEngine(ev) == null);
     }
 }
