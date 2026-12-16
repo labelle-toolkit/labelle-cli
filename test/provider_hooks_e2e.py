@@ -1,9 +1,9 @@
 """Provider lifecycle hooks through the real CLI pipeline; no network or game deps.
 
-python test/provider_hooks_e2e.py --zig /absolute/path/to/zig [--cli ...] [--part 1|2]
+python test/provider_hooks_e2e.py --zig /absolute/path/to/zig [--cli ...] [--part 1|2|3]
 
-`--part` runs one half of the suite (CI runs each half in its own job to fit
-the 15-minute cap, cli#579); without it both halves run.
+`--part` runs one part of the suite (CI runs each part in its own job to fit
+the 15-minute cap, cli#579); without it all three run.
 
 Generation is driven by a fake assembler (the plugin_compat pattern) that
 writes a trivial host executable, so `labelle generate|build|run|bundle` run
@@ -28,8 +28,8 @@ import zlib
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--zig", default=shutil.which("zig"))
-parser.add_argument("--part", choices=("1", "2", "all"), default="all",
-                    help="run one half of the suite (each fits a 15-minute CI job)")
+parser.add_argument("--part", choices=("1", "2", "3", "all"), default="all",
+                    help="run one third of the suite (each fits a 15-minute CI job)")
 parser.add_argument("--cli", default=str(Path(__file__).resolve().parents[1] / "zig-out" / "bin" / ("labelle.exe" if os.name == "nt" else "labelle")))
 options = parser.parse_args()
 assert options.zig, "pass --zig or put zig on PATH"
@@ -247,8 +247,9 @@ with tempfile.TemporaryDirectory(prefix="labelle-hooks-") as temp:
     # fail differently, so a named error proves the command stopped first.
     dead = {"LABELLE_ZIG": str(base / "nonexistent-zig"), "LABELLE_ASSEMBLER": str(base / "nonexistent-assembler")}
 
-    # The suite runs in two halves (`--part 1|2`, cli#579) so each fits a
-    # 15-minute CI job; with no `--part` both run, in order.
+    # The suite runs in three parts (`--part 1|2|3`, cli#579) so each fits a
+    # 15-minute CI job; with no `--part` all run, in order. Part 2 is the
+    # cold-cache sections, which rebuild from an empty cache several times.
     if options.part in ("all", "1"):
         # ── Discovery failures stop at `labelle help`, before any compiler ────
         healthy = run("help", extra_env=dead)
@@ -702,6 +703,7 @@ with tempfile.TemporaryDirectory(prefix="labelle-hooks-") as temp:
         a_manifest.write_text(manifest("fixture-a", A_HOOKS))
         declare(dep_b, dep_a)
 
+    if options.part in ("all", "3"):
         # ── contract 1.2.0: target_dir and the run options on a provider target
         # fixture-a owns `probe-target` and replaces all four steps on it. The
         # replacement `run` hook stands in for the core launch, so it is what

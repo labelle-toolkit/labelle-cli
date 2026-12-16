@@ -44,12 +44,14 @@ jobs:
             run: >-
               python test/provider_watch_e2e.py &&
               python test/provider_watch_compile_cancel_e2e.py
-          # provider_hooks_e2e.py alone takes 8-15 minutes, so it runs in two
-          # halves.
+          # provider_hooks_e2e.py alone takes 8-15 minutes, so it runs in
+          # three parts.
           - name: hooks-1
             run: python test/provider_hooks_e2e.py --part 1
           - name: hooks-2
             run: python test/provider_hooks_e2e.py --part 2
+          - name: hooks-3
+            run: python test/provider_hooks_e2e.py --part 3
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     name: Build and Test (${{ matrix.os }}, ${{ matrix.group.name }})
