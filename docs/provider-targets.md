@@ -205,7 +205,7 @@ That covers a backend that does not support the target and a name the
 assembler does not generate for at all; the reason is the assembler's own:
 
 ```
-labelle: backend 'bgfx' cannot build target 'probe-target': backend 'bgfx' has no target 'probe-target': this assembler generates for desktop ios android wasm
+labelle: backend 'bgfx' cannot build target 'probe-target': backend 'bgfx' has no target 'probe-target': this assembler generates for desktop android wasm
   package 'fixture' declares target 'probe-target' but no `.when = .replace` hook on `generate`, so the assembler must generate it
 ```
 

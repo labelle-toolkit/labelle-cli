@@ -48,10 +48,11 @@ elif argv and argv[0] == "describe":
     target_name = argv[argv.index("--target") + 1]
     root = Path(argv[argv.index("--project-root") + 1])
     backend = backend_of(root)
-    # Like the real assembler: it generates for its own four targets and
+    # Like the real assembler: it generates for its own three targets (iOS
+    # was removed, labelle-assembler#958) and
     # answers `supported: false` with a reason for any other name (exit 0),
     # and reads `.asset_compression` by the target name.
-    known = target_name in ("desktop", "ios", "android", "wasm")
+    known = target_name in ("desktop", "android", "wasm")
     text = (root / "project.labelle").read_text()
     at = text.find(".asset_compression = .{")
     compression = text[at:text.find("}", at)] if at >= 0 else ""
@@ -60,7 +61,7 @@ elif argv and argv[0] == "describe":
            "target_dir": ".labelle/" + backend + "_" + target_name,
            "backend": {"name": backend}, "asset_format": "astc" if astc else "png", "supported": known}
     if not known:
-        doc["reason"] = f"backend '{backend}' has no target '{target_name}': this assembler generates for desktop ios android wasm"
+        doc["reason"] = f"backend '{backend}' has no target '{target_name}': this assembler generates for desktop android wasm"
     print(json.dumps(doc))
 elif argv and argv[0] == "install":
     if os.environ.get("FAKE_INSTALL_PLUGIN"):
