@@ -600,10 +600,12 @@ pub const Trimming = struct {
         // 40x30 canvas, opaque 10x8 block at (12, 9).
         const png = try encodePaddedPng(allocator, 40, 30, 12, 9, 10, 8, .{ 255, 0, 0, 255 });
         defer allocator.free(png);
-        const work = ".zig-cache/texpack-trim";
+        var work_dir = std.testing.tmpDir(.{});
+        defer work_dir.cleanup();
+        var work_buf: [64]u8 = undefined;
+        const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
         const packed_result = try packOne(allocator, io, work, png, .{ .trim = true });
         defer packed_result.result.deinit(allocator);
-        defer cwd.deleteTree(io, work) catch {};
 
         const json = try cwd.readFileAlloc(io, packed_result.result.json_path, allocator, .limited(1 << 20));
         defer allocator.free(json);
@@ -639,10 +641,12 @@ pub const Trimming = struct {
 
         const png = try encodePaddedPng(allocator, 40, 30, 12, 9, 10, 8, .{ 255, 0, 0, 255 });
         defer allocator.free(png);
-        const work = ".zig-cache/texpack-trim-blit";
+        var work_dir = std.testing.tmpDir(.{});
+        defer work_dir.cleanup();
+        var work_buf: [64]u8 = undefined;
+        const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
         const packed_result = try packOne(allocator, io, work, png, .{ .trim = true });
         defer packed_result.result.deinit(allocator);
-        defer cwd.deleteTree(io, work) catch {};
 
         const png_bytes = try cwd.readFileAlloc(io, packed_result.result.png_path, allocator, .limited(1 << 24));
         defer allocator.free(png_bytes);
@@ -680,10 +684,12 @@ pub const Trimming = struct {
 
         const png = try encodePaddedPng(allocator, 40, 30, 12, 9, 10, 8, .{ 255, 0, 0, 255 });
         defer allocator.free(png);
-        const work = ".zig-cache/texpack-notrim";
+        var work_dir = std.testing.tmpDir(.{});
+        defer work_dir.cleanup();
+        var work_buf: [64]u8 = undefined;
+        const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
         const packed_result = try packOne(allocator, io, work, png, .{});
         defer packed_result.result.deinit(allocator);
-        defer cwd.deleteTree(io, work) catch {};
 
         const json = try cwd.readFileAlloc(io, packed_result.result.json_path, allocator, .limited(1 << 20));
         defer allocator.free(json);
@@ -708,10 +714,12 @@ pub const Trimming = struct {
         // computation downstream.
         const png = try encodePaddedPng(allocator, 16, 16, 0, 0, 0, 0, .{ 0, 0, 0, 0 });
         defer allocator.free(png);
-        const work = ".zig-cache/texpack-empty";
+        var work_dir = std.testing.tmpDir(.{});
+        defer work_dir.cleanup();
+        var work_buf: [64]u8 = undefined;
+        const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
         const packed_result = try packOne(allocator, io, work, png, .{ .trim = true });
         defer packed_result.result.deinit(allocator);
-        defer cwd.deleteTree(io, work) catch {};
 
         const json = try cwd.readFileAlloc(io, packed_result.result.json_path, allocator, .limited(1 << 20));
         defer allocator.free(json);
@@ -735,8 +743,10 @@ pub const NonSquareSheets = struct {
         const io = threaded.io();
 
         const cwd = std.Io.Dir.cwd();
-        const work = ".zig-cache/texpack-shrink-order";
-        cwd.deleteTree(io, work) catch {};
+        var work_dir = std.testing.tmpDir(.{});
+        defer work_dir.cleanup();
+        var work_buf: [64]u8 = undefined;
+        const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
         try cwd.createDirPath(io, work);
         defer cwd.deleteTree(io, work) catch {};
 
@@ -772,8 +782,10 @@ pub const NonSquareSheets = struct {
         const io = threaded.io();
 
         const cwd = std.Io.Dir.cwd();
-        const work = ".zig-cache/texpack-nonsquare";
-        cwd.deleteTree(io, work) catch {};
+        var work_dir = std.testing.tmpDir(.{});
+        defer work_dir.cleanup();
+        var work_buf: [64]u8 = undefined;
+        const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
         try cwd.createDirPath(io, work);
         defer cwd.deleteTree(io, work) catch {};
 
@@ -813,8 +825,10 @@ pub const PackDir = struct {
         const io = threaded.io();
 
         const cwd = std.Io.Dir.cwd();
-        const work = ".zig-cache/texpack-itest";
-        cwd.deleteTree(io, work) catch {};
+        var work_dir = std.testing.tmpDir(.{});
+        defer work_dir.cleanup();
+        var work_buf: [64]u8 = undefined;
+        const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
         try cwd.createDirPath(io, work);
         defer cwd.deleteTree(io, work) catch {};
 
@@ -888,8 +902,10 @@ pub const PackDir = struct {
         const io = threaded.io();
 
         const cwd = std.Io.Dir.cwd();
-        const work = ".zig-cache/texpack-itest-maxfill";
-        cwd.deleteTree(io, work) catch {};
+        var work_dir = std.testing.tmpDir(.{});
+        defer work_dir.cleanup();
+        var work_buf: [64]u8 = undefined;
+        const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
         try cwd.createDirPath(io, work);
         defer cwd.deleteTree(io, work) catch {};
 
@@ -918,8 +934,10 @@ pub const PackDir = struct {
         const io = threaded.io();
 
         const cwd = std.Io.Dir.cwd();
-        const work = ".zig-cache/texpack-itest-empty";
-        cwd.deleteTree(io, work) catch {};
+        var work_dir = std.testing.tmpDir(.{});
+        defer work_dir.cleanup();
+        var work_buf: [64]u8 = undefined;
+        const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
         try cwd.createDirPath(io, work);
         defer cwd.deleteTree(io, work) catch {};
 
@@ -933,17 +951,21 @@ pub const PackDir = struct {
         const io = threaded.io();
 
         const cwd = std.Io.Dir.cwd();
-        const work = ".zig-cache/texpack-itest-nested";
-        cwd.deleteTree(io, work) catch {};
+        var work_dir = std.testing.tmpDir(.{});
+        defer work_dir.cleanup();
+        var work_buf: [64]u8 = undefined;
+        const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
+        var paths = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer paths.deinit();
         try cwd.createDirPath(io, work);
-        try cwd.createDirPath(io, work ++ "/anim");
+        try cwd.createDirPath(io, under(&paths, work, "/anim"));
         defer cwd.deleteTree(io, work) catch {};
 
         // One PNG at the root, one inside a sub-folder. Both basenames
         // are `frame.png` — only the relative-path key keeps them apart.
         const fixtures = [_]struct { path: []const u8, key: []const u8 }{
-            .{ .path = work ++ "/frame.png", .key = "frame.png" },
-            .{ .path = work ++ "/anim/frame.png", .key = "anim/frame.png" },
+            .{ .path = under(&paths, work, "/frame.png"), .key = "frame.png" },
+            .{ .path = under(&paths, work, "/anim/frame.png"), .key = "anim/frame.png" },
         };
         for (fixtures) |fx| {
             const png = try encodeSolidPng(allocator, 20, 20, .{ 255, 255, 255, 255 });
@@ -966,3 +988,9 @@ pub const PackDir = struct {
         }
     }
 };
+
+/// `work ++ rel` for a test whose `work` is a `std.testing.tmpDir` path
+/// (cli#563), so not comptime-known. Freed with `paths`.
+fn under(paths: *std.heap.ArenaAllocator, work: []const u8, comptime rel: []const u8) []const u8 {
+    return std.fmt.allocPrint(paths.allocator(), "{s}" ++ rel, .{work}) catch @panic("OOM");
+}

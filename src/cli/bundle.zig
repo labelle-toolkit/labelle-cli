@@ -1745,9 +1745,10 @@ test "layoutBundle refuses to delete anything that is not <name>.app inside out_
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
 
-    const work = ".zig-cache/bundle-layout-refuse";
-    cwd.deleteTree(io, work) catch {};
-    defer cwd.deleteTree(io, work) catch {};
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     // `<work>/out` is the output dir; `<work>/Saved.app` is an unrelated
     // sibling that a traversal-shaped name would have pointed the wipe at.
     const out = try std.fs.path.join(a, &.{ work, "out" });
@@ -1770,12 +1771,11 @@ test "layoutBundle refuses to delete anything that is not <name>.app inside out_
 
 test "makeScratchIconset lives under the CLI cache root, is unique, and ends in .iconset" {
     const a = testing.allocator;
-    const io = config.globalIo();
-    const cwd = std.Io.Dir.cwd();
 
-    const root = ".zig-cache/bundle-scratch-root";
-    cwd.deleteTree(io, root) catch {};
-    defer cwd.deleteTree(io, root) catch {};
+    var root_dir = std.testing.tmpDir(.{});
+    defer root_dir.cleanup();
+    var root_buf: [64]u8 = undefined;
+    const root = try std.fmt.bufPrint(&root_buf, ".zig-cache/tmp/{s}", .{root_dir.sub_path});
     // Tests can't see env vars (empty environ under `zig build test`), so
     // pin the cache root the way the other cache modules' tests do.
     asm_cache.setCacheRootOverride(root);
@@ -1801,9 +1801,11 @@ test "createFromBuild touches nothing under <out> except <Title>.app (Codex on #
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-out-untouched";
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     try bundleFixture(a, work, "my_game");
-    defer cwd.deleteTree(io, work) catch {};
     const target = try std.fs.path.join(a, &.{ work, "target" });
     defer a.free(target);
 
@@ -2163,9 +2165,10 @@ test "writeIconset emits all ten PNGs at their sizes, upscaling a small master" 
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
 
-    const work = ".zig-cache/bundle-iconset";
-    cwd.deleteTree(io, work) catch {};
-    defer cwd.deleteTree(io, work) catch {};
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     const iconset = try std.fs.path.join(a, &.{ work, iconset_dir_name });
     defer a.free(iconset);
 
@@ -2212,9 +2215,10 @@ test "layoutBundle writes Contents/{MacOS/<exe>,Info.plist,PkgInfo,Resources/} a
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
 
-    const work = ".zig-cache/bundle-layout";
-    cwd.deleteTree(io, work) catch {};
-    defer cwd.deleteTree(io, work) catch {};
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     try cwd.createDirPath(io, work);
 
     const exe_src = try std.fs.path.join(a, &.{ work, "my_game" });
@@ -2379,19 +2383,23 @@ test "desktop video tools are copied with their notices and selected by the laun
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-private-video";
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
+    var paths = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer paths.deinit();
     try bundleFixture(a, work, "my_game");
-    defer cwd.deleteTree(io, work) catch {};
-    try cwd.createDirPath(io, work ++ "/input tools/notices");
+    try cwd.createDirPath(io, under(&paths, work, "/input tools/notices"));
     for (video_executables) |name| {
         const path = try std.fs.path.join(a, &.{ work, "input tools", name });
         defer a.free(path);
         try cwd.writeFile(io, .{ .sub_path = path, .data = "#!/bin/sh\nexit 0\n", .flags = .{ .permissions = .fromMode(0o755) } });
     }
-    try cwd.writeFile(io, .{ .sub_path = work ++ "/input tools/notices/LICENSE", .data = "license" });
+    try cwd.writeFile(io, .{ .sub_path = under(&paths, work, "/input tools/notices/LICENSE"), .data = "license" });
 
     const cfg = project_config.ProjectConfig{ .name = "my_game", .title = "Game With Spaces" };
-    const bundle = try createFromBuild(a, work, work ++ "/target", cfg, .{
+    const bundle = try createFromBuild(a, work, under(&paths, work, "/target"), cfg, .{
         .output = "dist",
         .video_tools = "input tools",
     });
@@ -2410,7 +2418,7 @@ test "desktop video tools are copied with their notices and selected by the laun
     defer a.free(notice_path);
     try testing.expect(util.fileExists(notice_path));
 
-    try testing.expectError(error.FileNotFound, createFromBuild(a, work, work ++ "/target", cfg, .{
+    try testing.expectError(error.FileNotFound, createFromBuild(a, work, under(&paths, work, "/target"), cfg, .{
         .output = "dist",
         .video_tools = "missing",
     }));
@@ -2421,18 +2429,22 @@ test "failed publication restores the previous app" {
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-publish-rollback";
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
+    var paths = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer paths.deinit();
     try bundleFixture(a, work, "my_game");
-    defer cwd.deleteTree(io, work) catch {};
-    const final = work ++ "/Previous.app";
+    const final = under(&paths, work, "/Previous.app");
     try cwd.createDirPath(io, final);
-    try cwd.writeFile(io, .{ .sub_path = final ++ "/old-release", .data = "keep" });
+    try cwd.writeFile(io, .{ .sub_path = under(&paths, work, "/Previous.app/old-release"), .data = "keep" });
     const staging = try makeBundleStagingDir(a, work);
     defer a.free(staging);
     var keep_backup = false;
-    try testing.expectError(error.FileNotFound, publishStagedBundle(a, work ++ "/missing.app", final, staging, &keep_backup));
+    try testing.expectError(error.FileNotFound, publishStagedBundle(a, under(&paths, work, "/missing.app"), final, staging, &keep_backup));
     try testing.expect(!keep_backup);
-    const contents = try cwd.readFileAlloc(io, final ++ "/old-release", a, .limited(32));
+    const contents = try cwd.readFileAlloc(io, under(&paths, work, "/Previous.app/old-release"), a, .limited(32));
     defer a.free(contents);
     try testing.expectEqualStrings("keep", contents);
 }
@@ -2442,16 +2454,20 @@ test "video tools do not collide with a launcher named labelle-video" {
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-private-video-launcher-name";
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
+    var paths = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer paths.deinit();
     try bundleFixture(a, work, "labelle-video");
-    defer cwd.deleteTree(io, work) catch {};
-    try makeVideoTestTools(work ++ "/tools");
+    try makeVideoTestTools(under(&paths, work, "/tools"));
 
     const cfg = project_config.ProjectConfig{ .name = "labelle-video", .title = "Launch Test" };
-    const bundle = try createFromBuild(a, work, work ++ "/target", cfg, .{ .output = "dist", .video_tools = "tools" });
+    const bundle = try createFromBuild(a, work, under(&paths, work, "/target"), cfg, .{ .output = "dist", .video_tools = "tools" });
     defer a.free(bundle);
-    try cwd.access(io, work ++ "/dist/Launch Test.app/Contents/MacOS/labelle-video", .{ .execute = true });
-    try cwd.access(io, work ++ "/dist/Launch Test.app/Contents/Helpers/labelle-video/ffprobe", .{ .execute = true });
+    try cwd.access(io, under(&paths, work, "/dist/Launch Test.app/Contents/MacOS/labelle-video"), .{ .execute = true });
+    try cwd.access(io, under(&paths, work, "/dist/Launch Test.app/Contents/Helpers/labelle-video/ffprobe"), .{ .execute = true });
 }
 
 test "invalid video notices leave the previous bundle untouched" {
@@ -2459,17 +2475,21 @@ test "invalid video notices leave the previous bundle untouched" {
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-private-video-preserve";
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
+    var paths = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer paths.deinit();
     try bundleFixture(a, work, "my_game");
-    defer cwd.deleteTree(io, work) catch {};
-    try makeVideoTestTools(work ++ "/tools");
-    try cwd.createDirPath(io, work ++ "/tools/notices/nested");
+    try makeVideoTestTools(under(&paths, work, "/tools"));
+    try cwd.createDirPath(io, under(&paths, work, "/tools/notices/nested"));
     const cfg = project_config.ProjectConfig{ .name = "my_game", .title = "Preserve Test" };
-    const previous = try createFromBuild(a, work, work ++ "/target", cfg, .{ .output = "dist" });
+    const previous = try createFromBuild(a, work, under(&paths, work, "/target"), cfg, .{ .output = "dist" });
     defer a.free(previous);
-    const sentinel = work ++ "/dist/Preserve Test.app/old-release";
+    const sentinel = under(&paths, work, "/dist/Preserve Test.app/old-release");
     try cwd.writeFile(io, .{ .sub_path = sentinel, .data = "keep" });
-    try testing.expectError(error.InvalidVideoNotice, createFromBuild(a, work, work ++ "/target", cfg, .{ .output = "dist", .video_tools = "tools" }));
+    try testing.expectError(error.InvalidVideoNotice, createFromBuild(a, work, under(&paths, work, "/target"), cfg, .{ .output = "dist", .video_tools = "tools" }));
     const contents = try cwd.readFileAlloc(io, sentinel, a, .limited(32));
     defer a.free(contents);
     try testing.expectEqualStrings("keep", contents);
@@ -2479,17 +2499,21 @@ test "video tools cannot come from an existing destination, including case alias
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-private-video-output-alias";
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
+    var paths = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer paths.deinit();
     try bundleFixture(a, work, "my_game");
-    defer cwd.deleteTree(io, work) catch {};
-    const tools_path = work ++ "/dist/Existing.app/tools";
+    const tools_path = under(&paths, work, "/dist/Existing.app/tools");
     try cwd.createDirPath(io, tools_path);
     const source = try cwd.realPathFileAlloc(io, tools_path, a);
     defer a.free(source);
-    try testing.expect(try pathInsideOutput(source, work ++ "/dist/Existing.app"));
-    try testing.expect(!try pathInsideOutput(source, work ++ "/dist/NotPresent.app"));
-    if (util.dirExists(work ++ "/dist/existing.app"))
-        try testing.expect(try pathInsideOutput(source, work ++ "/dist/existing.app"));
+    try testing.expect(try pathInsideOutput(source, under(&paths, work, "/dist/Existing.app")));
+    try testing.expect(!try pathInsideOutput(source, under(&paths, work, "/dist/NotPresent.app")));
+    if (util.dirExists(under(&paths, work, "/dist/existing.app")))
+        try testing.expect(try pathInsideOutput(source, under(&paths, work, "/dist/existing.app")));
 }
 
 fn makeVideoTestTools(path: []const u8) !void {
@@ -2525,9 +2549,10 @@ test "stageAssets copies assets/ into Contents/Resources byte for byte, followin
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-stage-assets";
-    cwd.deleteTree(io, work) catch {};
-    defer cwd.deleteTree(io, work) catch {};
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     try cwd.createDirPath(io, work);
     try assetsFixture(a, work);
     const bundle = try std.fs.path.join(a, &.{ work, "Fixture.app" });
@@ -2576,9 +2601,10 @@ test "stageAssets is a no-op (null) for a project without assets/" {
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-stage-none";
-    cwd.deleteTree(io, work) catch {};
-    defer cwd.deleteTree(io, work) catch {};
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     try cwd.createDirPath(io, work);
     const bundle = try std.fs.path.join(a, &.{ work, "Fixture.app" });
     defer a.free(bundle);
@@ -2612,8 +2638,10 @@ test "stageAssets fails (does not skip) on a symlink whose target is unreadable 
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-stage-unreadable";
-    cwd.deleteTree(io, work) catch {};
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     try cwd.createDirPath(io, work);
     const locked = try std.fs.path.join(a, &.{ work, "assets", "locked" });
     defer a.free(locked);
@@ -2649,9 +2677,11 @@ test "createFromBuild refuses --output inside assets/ before deleting anything (
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-out-in-assets";
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     try bundleFixture(a, work, "my_game");
-    defer cwd.deleteTree(io, work) catch {};
     try assetsFixture(a, work);
     const target = try std.fs.path.join(a, &.{ work, "target" });
     defer a.free(target);
@@ -2675,9 +2705,11 @@ test "createFromBuild refuses a project whose assets/ lies under <out>/<Title>.a
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-assets-in-bundle";
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     try bundleFixture(a, work, "my_game");
-    defer cwd.deleteTree(io, work) catch {};
     const target = try std.fs.path.join(a, &.{ work, "target" });
     defer a.free(target);
     const cfg = project_config.ProjectConfig{ .name = "my_game", .title = "My Game" };
@@ -2730,9 +2762,10 @@ test "stageAssets cuts a sibling-directory link cycle (a/to-b -> ../b, b/to-a ->
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-link-pingpong";
-    cwd.deleteTree(io, work) catch {};
-    defer cwd.deleteTree(io, work) catch {};
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     try cwd.createDirPath(io, work);
     try assetsFixture(a, work);
     const dir_a = try std.fs.path.join(a, &.{ work, "assets", "a" });
@@ -2792,9 +2825,11 @@ test "stageAssets skips <out> reached by ordinary descent through a link to an A
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-link-out-ancestor";
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     try bundleFixture(a, work, "my_game");
-    defer cwd.deleteTree(io, work) catch {};
     try assetsFixture(a, work);
     const target = try std.fs.path.join(a, &.{ work, "target" });
     defer a.free(target);
@@ -2834,24 +2869,28 @@ test "staging excludes an existing app reached via symlink, but keeps sibling as
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-previous-symlink";
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
+    var paths = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer paths.deinit();
     try bundleFixture(a, work, "my_game");
-    defer cwd.deleteTree(io, work) catch {};
-    try cwd.createDirPath(io, work ++ "/releases/Old.app");
-    try cwd.writeFile(io, .{ .sub_path = work ++ "/releases/Old.app/previous-only", .data = "old release" });
-    try cwd.createDirPath(io, work ++ "/shared");
-    try cwd.writeFile(io, .{ .sub_path = work ++ "/shared/legitimate", .data = "asset" });
-    try cwd.createDirPath(io, work ++ "/assets");
-    try cwd.symLink(io, "releases/Old.app", work ++ "/Game.app", .{ .is_directory = true });
-    try cwd.symLink(io, "../Game.app", work ++ "/assets/previous", .{ .is_directory = true });
-    try cwd.symLink(io, "../shared", work ++ "/assets/shared", .{ .is_directory = true });
+    try cwd.createDirPath(io, under(&paths, work, "/releases/Old.app"));
+    try cwd.writeFile(io, .{ .sub_path = under(&paths, work, "/releases/Old.app/previous-only"), .data = "old release" });
+    try cwd.createDirPath(io, under(&paths, work, "/shared"));
+    try cwd.writeFile(io, .{ .sub_path = under(&paths, work, "/shared/legitimate"), .data = "asset" });
+    try cwd.createDirPath(io, under(&paths, work, "/assets"));
+    try cwd.symLink(io, "releases/Old.app", under(&paths, work, "/Game.app"), .{ .is_directory = true });
+    try cwd.symLink(io, "../Game.app", under(&paths, work, "/assets/previous"), .{ .is_directory = true });
+    try cwd.symLink(io, "../shared", under(&paths, work, "/assets/shared"), .{ .is_directory = true });
 
     const cfg = project_config.ProjectConfig{ .name = "my_game", .title = "Game" };
-    const bundle = try createFromBuild(a, work, work ++ "/target", cfg, .{ .output = "." });
+    const bundle = try createFromBuild(a, work, under(&paths, work, "/target"), cfg, .{ .output = "." });
     defer a.free(bundle);
-    try testing.expect(!util.dirExists(work ++ "/Game.app/Contents/Resources/assets/previous"));
-    try testing.expect(util.fileExists(work ++ "/Game.app/Contents/Resources/assets/shared/legitimate"));
-    try testing.expect(util.fileExists(work ++ "/releases/Old.app/previous-only"));
+    try testing.expect(!util.dirExists(under(&paths, work, "/Game.app/Contents/Resources/assets/previous")));
+    try testing.expect(util.fileExists(under(&paths, work, "/Game.app/Contents/Resources/assets/shared/legitimate")));
+    try testing.expect(util.fileExists(under(&paths, work, "/releases/Old.app/previous-only")));
 }
 
 test "an app symlink into assets is replaced without dropping its target from the bundle" {
@@ -2859,21 +2898,25 @@ test "an app symlink into assets is replaced without dropping its target from th
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-output-link-to-source";
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
+    var paths = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer paths.deinit();
     try bundleFixture(a, work, "my_game");
-    defer cwd.deleteTree(io, work) catch {};
-    try cwd.createDirPath(io, work ++ "/assets/video");
-    try cwd.writeFile(io, .{ .sub_path = work ++ "/assets/video/intro.mp4", .data = "intro asset" });
-    try cwd.symLink(io, "assets/video", work ++ "/Game.app", .{ .is_directory = true });
+    try cwd.createDirPath(io, under(&paths, work, "/assets/video"));
+    try cwd.writeFile(io, .{ .sub_path = under(&paths, work, "/assets/video/intro.mp4"), .data = "intro asset" });
+    try cwd.symLink(io, "assets/video", under(&paths, work, "/Game.app"), .{ .is_directory = true });
 
     const cfg = project_config.ProjectConfig{ .name = "my_game", .title = "Game" };
-    const bundle = try createFromBuild(a, work, work ++ "/target", cfg, .{ .output = "." });
+    const bundle = try createFromBuild(a, work, under(&paths, work, "/target"), cfg, .{ .output = "." });
     defer a.free(bundle);
     const app = try cwd.statFile(io, bundle, .{ .follow_symlinks = false });
     try testing.expectEqual(std.Io.File.Kind.directory, app.kind);
-    const source = try cwd.readFileAlloc(io, work ++ "/assets/video/intro.mp4", a, .unlimited);
+    const source = try cwd.readFileAlloc(io, under(&paths, work, "/assets/video/intro.mp4"), a, .unlimited);
     defer a.free(source);
-    const staged = try cwd.readFileAlloc(io, work ++ "/Game.app/Contents/Resources/assets/video/intro.mp4", a, .unlimited);
+    const staged = try cwd.readFileAlloc(io, under(&paths, work, "/Game.app/Contents/Resources/assets/video/intro.mp4"), a, .unlimited);
     defer a.free(staged);
     try testing.expectEqualStrings("intro asset", source);
     try testing.expectEqualStrings(source, staged);
@@ -2884,9 +2927,11 @@ test "createFromBuild skips a directory link that resolves into <out> and still 
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-link-into-out";
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     try bundleFixture(a, work, "my_game");
-    defer cwd.deleteTree(io, work) catch {};
     try assetsFixture(a, work);
     const target = try std.fs.path.join(a, &.{ work, "target" });
     defer a.free(target);
@@ -2922,9 +2967,11 @@ test "stageAssets follows a directory link to a sibling outside <out>, also when
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-link-sibling";
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     try bundleFixture(a, work, "my_game");
-    defer cwd.deleteTree(io, work) catch {};
     try assetsFixture(a, work);
     const target = try std.fs.path.join(a, &.{ work, "target" });
     defer a.free(target);
@@ -2964,9 +3011,10 @@ test "stageAssets skips a symlink cycle inside assets/ with the link named, inst
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-link-cycle";
-    cwd.deleteTree(io, work) catch {};
-    defer cwd.deleteTree(io, work) catch {};
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     try cwd.createDirPath(io, work);
     try assetsFixture(a, work);
     // assets/loop -> . and assets/video/up -> .. : both point at an ancestor.
@@ -2997,9 +3045,11 @@ test "createFromBuild: CFBundleExecutable names the launcher, the launcher execs
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-self-contained";
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     try bundleFixture(a, work, "my_game");
-    defer cwd.deleteTree(io, work) catch {};
     try assetsFixture(a, work);
     const target = try std.fs.path.join(a, &.{ work, "target" });
     defer a.free(target);
@@ -3057,9 +3107,11 @@ test "resolveBuiltExe prefers the exe the generated build.zig declares, even if 
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-exe-declared";
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     try bundleFixture(a, work, "my_game");
-    defer cwd.deleteTree(io, work) catch {};
     const target = try std.fs.path.join(a, &.{ work, "target" });
     defer a.free(target);
     // A second, NEWER candidate that the current build.zig does not name.
@@ -3084,9 +3136,11 @@ test "resolveBuiltExe falls back to the most recently modified candidate (Codex 
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-exe-newest";
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     try bundleFixture(a, work, "my_game");
-    defer cwd.deleteTree(io, work) catch {};
     const target = try std.fs.path.join(a, &.{ work, "target" });
     defer a.free(target);
     const legacy = try std.fs.path.join(a, &.{ target, "zig-out", "bin", "game" });
@@ -3124,20 +3178,21 @@ test "resolveBuiltExe errors when no candidate exists" {
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-exe-none";
-    cwd.deleteTree(io, work) catch {};
-    defer cwd.deleteTree(io, work) catch {};
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     try cwd.createDirPath(io, work);
     try testing.expectError(error.BinaryNotFound, resolveBuiltExe(a, work, "my_game"));
 }
 
 test "createFromBuild fails loudly on a missing custom icon before writing anything" {
     const a = testing.allocator;
-    const io = config.globalIo();
-    const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-missing-icon";
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     try bundleFixture(a, work, "my_game");
-    defer cwd.deleteTree(io, work) catch {};
     const target = try std.fs.path.join(a, &.{ work, "target" });
     defer a.free(target);
 
@@ -3155,9 +3210,11 @@ test "createFromBuild without any icon still produces a launchable bundle whose 
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-no-icon";
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     try bundleFixture(a, work, "my_game");
-    defer cwd.deleteTree(io, work) catch {};
     const target = try std.fs.path.join(a, &.{ work, "target" });
     defer a.free(target);
 
@@ -3194,9 +3251,11 @@ test "createFromBuild gives a dots-only title the project name as its Dock label
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-dots-title";
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     try bundleFixture(a, work, "my_game");
-    defer cwd.deleteTree(io, work) catch {};
     const target = try std.fs.path.join(a, &.{ work, "target" });
     defer a.free(target);
 
@@ -3235,10 +3294,10 @@ fn plistFor(a: std.mem.Allocator, work: []const u8, cfg: project_config.ProjectC
 
 test "createFromBuild: a control byte in the title is dropped from the plist and the file name" {
     const a = testing.allocator;
-    const io = config.globalIo();
-    const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-ctrl-title";
-    defer cwd.deleteTree(io, work) catch {};
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     var bundle: []u8 = undefined;
     const plist = try plistFor(a, work, .{ .name = "my_game", .title = "My\x01 Game" }, .{}, &bundle);
     defer a.free(plist);
@@ -3250,10 +3309,10 @@ test "createFromBuild: a control byte in the title is dropped from the plist and
 
 test "createFromBuild: an invalid-UTF-8 title falls back to the project name for label AND file name" {
     const a = testing.allocator;
-    const io = config.globalIo();
-    const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-utf8-title";
-    defer cwd.deleteTree(io, work) catch {};
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     var bundle: []u8 = undefined;
     const plist = try plistFor(a, work, .{ .name = "my_game", .title = "Fl\xffying" }, .{}, &bundle);
     defer a.free(plist);
@@ -3265,11 +3324,11 @@ test "createFromBuild: an invalid-UTF-8 title falls back to the project name for
 
 test "createFromBuild: an invalid-UTF-8 project name is a hard error" {
     const a = testing.allocator;
-    const io = config.globalIo();
-    const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-utf8-name";
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     try bundleFixture(a, work, "my_game");
-    defer cwd.deleteTree(io, work) catch {};
     const target = try std.fs.path.join(a, &.{ work, "target" });
     defer a.free(target);
     // The exe fixture is `my_game`; sanitizeExeName drops the bad byte so
@@ -3279,10 +3338,10 @@ test "createFromBuild: an invalid-UTF-8 project name is a hard error" {
 
 test "createFromBuild writes a positive CFBundleVersion for a 0.x project" {
     const a = testing.allocator;
-    const io = config.globalIo();
-    const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-zero-major";
-    defer cwd.deleteTree(io, work) catch {};
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     var bundle: []u8 = undefined;
     // `.version` left at the ProjectConfig default, 0.1.0 — flying-platform's case.
     const plist = try plistFor(a, work, .{ .name = "my_game", .title = "My Game" }, .{}, &bundle);
@@ -3294,10 +3353,10 @@ test "createFromBuild writes a positive CFBundleVersion for a 0.x project" {
 
 test "createFromBuild: 1.0.0 gets CFBundleVersion 2.0.0, above every 0.x build (cli#363)" {
     const a = testing.allocator;
-    const io = config.globalIo();
-    const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-one-major";
-    defer cwd.deleteTree(io, work) catch {};
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     var bundle: []u8 = undefined;
     const plist = try plistFor(a, work, .{ .name = "my_game", .title = "My Game", .version = "1.0.0" }, .{}, &bundle);
     defer a.free(plist);
@@ -3310,10 +3369,10 @@ test "createFromBuild: 1.0.0 gets CFBundleVersion 2.0.0, above every 0.x build (
 
 test "createFromBuild: --build-number beats the derived rule (cli#363)" {
     const a = testing.allocator;
-    const io = config.globalIo();
-    const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-build-number-flag";
-    defer cwd.deleteTree(io, work) catch {};
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     var bundle: []u8 = undefined;
     const plist = try plistFor(a, work, .{ .name = "my_game", .title = "My Game", .version = "0.9.0" }, .{ .build_number = "42" }, &bundle);
     defer a.free(plist);
@@ -3326,8 +3385,10 @@ test "createFromBuild: .build_number in project.labelle beats the derived rule, 
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-build-number-field";
-    defer cwd.deleteTree(io, work) catch {};
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     const cfg = project_config.ProjectConfig{ .name = "my_game", .title = "My Game", .version = "0.9.0", .build_number = "7" };
     {
         var bundle: []u8 = undefined;
@@ -3349,10 +3410,10 @@ test "createFromBuild: .build_number in project.labelle beats the derived rule, 
 
 test "createFromBuild: a .version past Apple's digit limits is clamped, not written invalid (cli#363)" {
     const a = testing.allocator;
-    const io = config.globalIo();
-    const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-build-number-clamp";
-    defer cwd.deleteTree(io, work) catch {};
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     var bundle: []u8 = undefined;
     const plist = try plistFor(a, work, .{ .name = "my_game", .title = "My Game", .version = "0.150.3" }, .{}, &bundle);
     defer a.free(plist);
@@ -3364,11 +3425,11 @@ test "createFromBuild: a .version past Apple's digit limits is clamped, not writ
 
 test "createFromBuild re-checks a --build-number that bypassed the parser and a bad .build_number, before writing anything (cli#363, #547)" {
     const a = testing.allocator;
-    const io = config.globalIo();
-    const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-bad-build-number";
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     try bundleFixture(a, work, "my_game");
-    defer cwd.deleteTree(io, work) catch {};
     const target = try std.fs.path.join(a, &.{ work, "target" });
     defer a.free(target);
 
@@ -3390,9 +3451,11 @@ test "createFromBuild falls back to the legacy `game` exe name" {
     const a = testing.allocator;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const work = ".zig-cache/bundle-legacy-exe";
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     try bundleFixture(a, work, "game");
-    defer cwd.deleteTree(io, work) catch {};
     const target = try std.fs.path.join(a, &.{ work, "target" });
     defer a.free(target);
 
@@ -3408,4 +3471,10 @@ test "createFromBuild falls back to the legacy `game` exe name" {
     const plist = try cwd.readFileAlloc(io, plist_path, a, .unlimited);
     defer a.free(plist);
     try testing.expect(std.mem.indexOf(u8, plist, "<key>CFBundleExecutable</key>\n    <string>game</string>") != null);
+}
+
+/// `work ++ rel` for a test whose `work` is a `std.testing.tmpDir` path
+/// (cli#563), so not comptime-known. Freed with `paths`.
+fn under(paths: *std.heap.ArenaAllocator, work: []const u8, comptime rel: []const u8) []const u8 {
+    return std.fmt.allocPrint(paths.allocator(), "{s}" ++ rel, .{work}) catch @panic("OOM");
 }
