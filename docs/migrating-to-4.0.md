@@ -9,10 +9,10 @@ hard-code now comes from two places:
   `labelle-assembler describe`: which backend package the project resolves
   to, the generated target directory, the asset format, and whether the pair
   is supported.
-- **Providers** own everything platform-specific: iOS comes from
-  [labelle-ios](https://github.com/labelle-toolkit/labelle-ios), and SDL2 on
-  Windows from the `sdl2` provider in
-  [labelle-sdl](https://github.com/labelle-toolkit/labelle-sdl).
+- **Providers** own everything platform-specific: SDL2 on Windows comes from
+  the `sdl2` provider in
+  [labelle-sdl](https://github.com/labelle-toolkit/labelle-sdl). iOS came
+  from labelle-ios, which was withdrawn later ([step 2](#2-ios-no-provider)).
 
 A `desktop` project on bgfx with `.gamepad = .none`, pinned
 to assembler 0.118.0 or newer, needs no edit. (raylib was also listed here; the
@@ -22,7 +22,7 @@ labelle-assembler#913](https://github.com/labelle-toolkit/labelle-assembler/issu
 ## Checklist
 
 1. [Pin assembler 0.118.0 or newer](#1-pin-assembler-01180-or-newer).
-2. [iOS: add labelle-ios](#2-ios-add-labelle-ios) if you build for `ios`.
+2. [iOS: no provider](#2-ios-no-provider) if you built for `ios`.
 3. [SDL2 on Windows: add the `sdl2` provider](#3-sdl2-add-the-sdl2-provider)
    if a Windows build links SDL2.
 4. [Check the smaller changes](#4-also-changed).
@@ -41,29 +41,23 @@ one-line error that names `labelle upgrade assembler`.
 backend (`labelle-assembler upgrade backend`). If the assembler refuses,
 `project.labelle` is restored, unless you pass `--force`.
 
-## 2. iOS: add labelle-ios
-
-> labelle-ios and the sokol backend were removed later ([Epic
-> labelle-assembler#913](https://github.com/labelle-toolkit/labelle-assembler/issues/913)).
-> This section is kept for projects still on 4.x pins.
+## 2. iOS: no provider
 
 The core `labelle ios` command, the simulator launch and the forced iOS
-backend are gone. The `ios` target belongs to the labelle-ios provider:
+backend are gone, and `labelle ios …` is an unknown command. The `ios`
+target first moved to the labelle-ios provider (`--platform=ios`, settings
+in `providers/ios.json`). labelle-ios supported only the sokol backend, and
+both were removed later ([Epic
+labelle-assembler#913](https://github.com/labelle-toolkit/labelle-assembler/issues/913)).
 
-```zig
-.plugins = .{
-    .{ .name = "ios", .repo = "github.com/labelle-toolkit/labelle-ios", .version = "0.1.0" },
-},
-```
-
-Then use the normal commands: `labelle build|run|bundle --platform=ios`.
-
-- `labelle ios …` is now an unknown command.
-- The backend is no longer switched behind your back. Set a
-  `.backend_package` whose manifest supports iOS yourself; `describe` refuses an unsupported pair with its reason.
-- iOS targets generate into `.labelle/<backend>_ios`.
-- A leftover `.ios = .{ … }` block in `project.labelle` still parses and is
-  ignored. labelle-ios reads its settings from `providers/ios.json`.
+iOS has no provider now. Its registry records were withdrawn
+([labelle-registry#24](https://github.com/labelle-toolkit/labelle-registry/issues/24)),
+so `labelle build|run|bundle --platform=ios` fails with the no-provider
+error and suggests no package, and the assembler refuses the `ios` target
+and an `.ios` block in `project.labelle`
+([labelle-assembler#951](https://github.com/labelle-toolkit/labelle-assembler/issues/951)).
+Remove `ios` from `.plugins` and the `.ios` block. iOS comes back when a new
+labelle-ios is released to the registry.
 
 ## 3. SDL2: add the `sdl2` provider
 
@@ -116,6 +110,6 @@ lists `sdl2`.
 | Message | Fix |
 |---|---|
 | `assembler … protocol … labelle upgrade assembler` | [Step 1](#1-pin-assembler-01180-or-newer) |
-| `unknown command 'ios'` | [Step 2](#2-ios-add-labelle-ios) |
+| `unknown command 'ios'` | [Step 2](#2-ios-no-provider) |
 | `SDL2 not found: set LABELLE_SDL2_LIB …` | [Step 3](#3-sdl2-add-the-sdl2-provider) |
 | `backend '…' cannot build target '…'` | Pick a backend that supports the target, or add the provider that owns it |
