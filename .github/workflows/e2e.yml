@@ -15,12 +15,46 @@ on:
 
 jobs:
   build:
+    # One job per (OS, group) so every job fits the 15-minute cap (cli#579).
+    # Back to back, the scripts took 17-47 minutes per OS. Each group below
+    # is about 6-11 minutes on windows-latest, the slowest runner, CLI build
+    # included. Every job builds the CLI itself: that takes 1-2 minutes, and
+    # sharing it as an artifact would add a job that every group waits for.
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
+        group:
+          - name: dispatch
+            run: >-
+              python test/provider_dispatch_e2e.py &&
+              python test/provider_output_e2e.py
+          - name: config
+            run: >-
+              python test/prebuild_stdio_e2e.py &&
+              python test/provider_github_e2e.py &&
+              python test/provider_config_e2e.py &&
+              python test/provider_run_outcome_e2e.py
+          - name: targets
+            run: >-
+              python test/provider_targets_e2e.py &&
+              python test/provider_android_like_e2e.py &&
+              python test/provider_doctor_e2e.py
+          - name: watch
+            run: >-
+              python test/provider_watch_e2e.py &&
+              python test/provider_watch_compile_cancel_e2e.py
+          # provider_hooks_e2e.py alone takes 8-15 minutes, so it runs in
+          # three parts.
+          - name: hooks-1
+            run: python test/provider_hooks_e2e.py --part 1
+          - name: hooks-2
+            run: python test/provider_hooks_e2e.py --part 2
+          - name: hooks-3
+            run: python test/provider_hooks_e2e.py --part 3
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
-    name: Build and Test (${{ matrix.os }})
+    name: Build and Test (${{ matrix.os }}, ${{ matrix.group.name }})
 
     steps:
       - name: Checkout
@@ -49,51 +83,21 @@ jobs:
         with:
           python-version: '3.x'
 
-      - name: Provider dispatch subprocess regression
-        run: python test/provider_dispatch_e2e.py
-
-      - name: Provider output redirected to a file (cli#446)
-        run: python test/provider_output_e2e.py
-
-      - name: Prebuild output under --progress=json redirected to a file (cli#448)
-        run: python test/prebuild_stdio_e2e.py
-
-      - name: GitHub provider integrity subprocess regression
-        run: python test/provider_github_e2e.py
-
-      - name: Provider configuration subprocess regression
-        run: python test/provider_config_e2e.py
-
-      - name: Provider lifecycle hooks subprocess regression
-        run: python test/provider_hooks_e2e.py
-
-      - name: Run replacement outcome subprocess regression (run.outcome_file)
-        run: python test/provider_run_outcome_e2e.py
-
-      - name: Provider targets subprocess regression
-        run: python test/provider_targets_e2e.py
-
-      - name: Android-shaped provider subprocess regression
-        run: python test/provider_android_like_e2e.py
-
-      - name: Provider doctor aggregation subprocess regression
-        run: python test/provider_doctor_e2e.py
-
-      - name: Provider watch session subprocess regression (run --watch)
-        run: python test/provider_watch_e2e.py
-
-      - name: Watch session stopped mid-compile leaves no orphan (cli#501)
-        run: python test/provider_watch_compile_cancel_e2e.py
+      - name: Provider subprocess regressions (${{ matrix.group.name }})
+        shell: bash
+        run: ${{ matrix.group.run }}
 
       - name: Plugin compatibility pipeline regression
-        if: runner.os != 'Windows'
+        if: runner.os != 'Windows' && matrix.group.name == 'watch'
         run: python3 test/plugin_compat_e2e.py
 
+      # The CLI command checks need the assembler; they run once per OS.
       - name: Build assembler
+        if: matrix.group.name == 'config'
         run: cd labelle-assembler && zig build
 
       - name: Test CLI commands (Unix)
-        if: runner.os != 'Windows'
+        if: runner.os != 'Windows' && matrix.group.name == 'config'
         env:
           LABELLE_ASSEMBLER: ${{ github.workspace }}/labelle-assembler/zig-out/bin/labelle-assembler
         run: |
@@ -118,7 +122,7 @@ jobs:
           $GITHUB_WORKSPACE/zig-out/bin/labelle clean --dry-run
 
       - name: Test CLI commands (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && matrix.group.name == 'config'
         env:
           LABELLE_ASSEMBLER: ${{ github.workspace }}\labelle-assembler\zig-out\bin\labelle-assembler.exe
         shell: pwsh
