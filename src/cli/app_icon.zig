@@ -572,9 +572,10 @@ test "load decodes a custom icon relative to the project root" {
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
 
-    const work = ".zig-cache/app-icon-load-custom";
-    cwd.deleteTree(io, work) catch {};
-    defer cwd.deleteTree(io, work) catch {};
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     const art = try std.fs.path.join(a, &.{ work, "art" });
     defer a.free(art);
     try cwd.createDirPath(io, art);
@@ -598,9 +599,10 @@ test "load fails loudly when app_icon names a file that does not exist" {
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
 
-    const work = ".zig-cache/app-icon-load-missing";
-    cwd.deleteTree(io, work) catch {};
-    defer cwd.deleteTree(io, work) catch {};
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     try cwd.createDirPath(io, work);
 
     // Never silently falls back — even when a usable default sits right
@@ -621,9 +623,10 @@ test "load fails loudly when the icon is not a decodable PNG" {
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
 
-    const work = ".zig-cache/app-icon-load-garbage";
-    cwd.deleteTree(io, work) catch {};
-    defer cwd.deleteTree(io, work) catch {};
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     try cwd.createDirPath(io, work);
     const bogus = try std.fs.path.join(a, &.{ work, "icon.png" });
     defer a.free(bogus);
@@ -637,9 +640,10 @@ test "load returns null when the assembler wrote no default" {
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
 
-    const work = ".zig-cache/app-icon-load-none";
-    cwd.deleteTree(io, work) catch {};
-    defer cwd.deleteTree(io, work) catch {};
+    var work_dir = std.testing.tmpDir(.{});
+    defer work_dir.cleanup();
+    var work_buf: [64]u8 = undefined;
+    const work = try std.fmt.bufPrint(&work_buf, ".zig-cache/tmp/{s}", .{work_dir.sub_path});
     try cwd.createDirPath(io, work);
 
     try testing.expectEqual(@as(?DecodedImage, null), try load(a, work, work, null, test_opts));
