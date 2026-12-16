@@ -82,7 +82,14 @@ jobs:
           path: zig-out/bin/labelle
 
   build-macos-x86_64:
-    runs-on: macos-latest
+    # Cross-compiled on ubuntu-latest, not macos-latest (#581). The CLI
+    # links only libc (libSystem on macOS) and Zig ships the macOS libSystem
+    # stubs itself, so no Apple SDK or macOS runner is needed; `-Dtarget`
+    # was already explicit. Zig's linker ad-hoc signs ("linker-signed") the
+    # arm64 binary, which is what Apple Silicon needs to run it. This keeps
+    # a backed-up macOS runner queue off the release's critical path
+    # (labelle-assembler#965 shipped a release with no assets that way).
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     name: Build macOS x86_64
     steps:
@@ -116,7 +123,14 @@ jobs:
           path: zig-out/bin/labelle
 
   build-macos-arm64:
-    runs-on: macos-latest
+    # Cross-compiled on ubuntu-latest, not macos-latest (#581). The CLI
+    # links only libc (libSystem on macOS) and Zig ships the macOS libSystem
+    # stubs itself, so no Apple SDK or macOS runner is needed; `-Dtarget`
+    # was already explicit. Zig's linker ad-hoc signs ("linker-signed") the
+    # arm64 binary, which is what Apple Silicon needs to run it. This keeps
+    # a backed-up macOS runner queue off the release's critical path
+    # (labelle-assembler#965 shipped a release with no assets that way).
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     name: Build macOS ARM64
     steps:
@@ -182,6 +196,38 @@ jobs:
         with:
           name: labelle-windows-x86_64
           path: zig-out/bin/labelle.exe
+
+  # Non-blocking check that the cross-built macOS binaries really run on
+  # macOS (#581). `upload-r2` does NOT depend on this job and it is
+  # continue-on-error, so a stuck macOS queue or a failure here never holds
+  # back or fails the release; it only shows up as a red/pending job.
+  macos-smoke:
+    needs: [build-macos-x86_64, build-macos-arm64]
+    runs-on: macos-latest
+    continue-on-error: true
+    timeout-minutes: 10
+    name: Smoke-test macOS binaries
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: labelle-darwin-arm64
+          path: arm64
+      - uses: actions/download-artifact@v4
+        with:
+          name: labelle-darwin-x86_64
+          path: x86_64
+      - name: Run them
+        run: |
+          chmod +x arm64/labelle x86_64/labelle
+          # Must carry a valid (linker-signed, ad-hoc) signature, or arm64
+          # macOS kills the process on exec.
+          codesign -v --strict arm64/labelle
+          arm64/labelle version
+          arm64/labelle help > /dev/null
+          # x86_64 under Rosetta, when the runner has it.
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then
+            arch -x86_64 x86_64/labelle version
+          fi
 
   upload-r2:
     needs: [build-linux-x86_64, build-linux-arm64, build-macos-x86_64, build-macos-arm64, build-windows-x86_64]
