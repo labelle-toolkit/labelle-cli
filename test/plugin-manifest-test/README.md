@@ -7,7 +7,7 @@ End-to-end system test fixture for the `plugin.labelle` manifest system (see [`d
 Runs the real `labelle generate` binary against a minimal game project that declares a fake plugin. The fake plugin ships a `plugin.labelle` that declares `state_machines/` as a plugin-contributed convention directory. The system test asserts the CLI:
 
 1. **Reads** the plugin's `plugin.labelle` during `labelle generate`
-2. **Copies** the game project's `state_machines/probe_machine.zig` into the generated build target (`.labelle/raylib_desktop/state_machines/probe_machine.zig`)
+2. **Copies** the game project's `state_machines/probe_machine.zig` into the generated build target (`.labelle/null_desktop/state_machines/probe_machine.zig`)
 3. **Rejects** malformed manifests (path traversal, duplicate declarations, missing `extension`, etc.) with non-zero exit codes — the CI step flips the manifest content and re-runs generate to confirm failure
 
 Unlike the unit tests in `generator/src/plugin_manifest.zig`, this fixture exercises the entire pipeline end-to-end: plugin resolution via `cache.resolvePlugin`, the `deps_linker` hardlink pass, the manifest scan loop in `generator/src/root.zig`, and the actual file I/O of the copy routines.
@@ -41,7 +41,7 @@ cd ../.. && zig build && cd test/plugin-manifest-test
 
 # Happy path: run generate and confirm the probe file was copied
 ../../zig-out/bin/labelle generate
-test -f .labelle/raylib_desktop/state_machines/probe_machine.zig \
+test -f .labelle/null_desktop/state_machines/probe_machine.zig \
     && echo "OK: state_machines/probe_machine.zig copied"
 
 # Cleanup

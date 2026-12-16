@@ -1,10 +1,12 @@
 .{
     .name = "gui_plugin_test",
     .title = "GUI Plugin Test",
-    .backend = .raylib,
+    .backend = .bgfx,
     .y_axis = .up,
     .ecs = .mock,
-    .gui = .{ .path = "../../../labelle-assembler/plugins/imgui" },
+    // labelle-imgui and its bgfx bridge: the raw-backend (bridge) path of
+    // the GUI plugin system.
+    .gui = .{ .plugin = "imgui" },
     .core_version = "local:../../../labelle-core",
     .engine_version = "local:../../../labelle-engine",
     .gfx_version = "local:../../../labelle-gfx",
@@ -15,5 +17,8 @@
         .{ .name = "background", .order = 0, .space = .screen },
         .{ .name = "world", .order = 1, .space = .world },
         .{ .name = "ui", .order = 2, .space = .screen },
+    },
+    .plugins = .{
+        .{ .name = "imgui", .repo = "local:../../../labelle-imgui" },
     },
 }

@@ -1,7 +1,7 @@
 .{
     .name = "plugin_manifest_test",
     .title = "Plugin Manifest Test",
-    .backend = .raylib,
+    .backend = .null,
     .ecs = .mock,
     .y_axis = .up,
     .core_version = "local:../../../labelle-core",

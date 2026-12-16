@@ -14,8 +14,10 @@ hard-code now comes from two places:
   Windows from the `sdl2` provider in
   [labelle-sdl](https://github.com/labelle-toolkit/labelle-sdl).
 
-A `desktop` project on bgfx or raylib with `.gamepad = .none`, pinned
-to assembler 0.118.0 or newer, needs no edit.
+A `desktop` project on bgfx with `.gamepad = .none`, pinned
+to assembler 0.118.0 or newer, needs no edit. (raylib was also listed here; the
+raylib backend was removed later, [Epic
+labelle-assembler#913](https://github.com/labelle-toolkit/labelle-assembler/issues/913).)
 
 ## Checklist
 
