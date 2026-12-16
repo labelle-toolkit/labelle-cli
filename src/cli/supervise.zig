@@ -680,7 +680,36 @@ test "supervise: a stop latched before any child exists reaches the next child a
     _ = io;
 }
 
+/// For a test that interrupts a child: the child must get SIGINT's default
+/// action, whatever this test binary inherited. A background job of a
+/// non-interactive shell (`zig build test &`) starts with SIGINT ignored,
+/// and an ignored signal stays ignored in a child across exec, so the
+/// child would sleep through the interrupt (cli#569). A handler, unlike an
+/// ignore, is reset to the default by exec. Returns the disposition to
+/// restore with `restoreSigint`.
+fn defaultSigintForChildren() if (is_windows) void else std.posix.Sigaction {
+    if (is_windows) return;
+    const Noop = struct {
+        fn handler(_: std.posix.SIG) callconv(.c) void {}
+    };
+    const act: std.posix.Sigaction = .{
+        .handler = .{ .handler = Noop.handler },
+        .mask = std.posix.sigemptyset(),
+        .flags = 0,
+    };
+    var old: std.posix.Sigaction = undefined;
+    std.posix.sigaction(.INT, &act, &old);
+    return old;
+}
+
+fn restoreSigint(old: if (is_windows) void else std.posix.Sigaction) void {
+    if (is_windows) return;
+    std.posix.sigaction(.INT, &old, null);
+}
+
 test "supervise: a latched interrupt stops a child registered after it, on every host" {
+    const old_sigint = defaultSigintForChildren();
+    defer restoreSigint(old_sigint);
     var group: Group = .{};
     group.attach();
     defer group.detach();
