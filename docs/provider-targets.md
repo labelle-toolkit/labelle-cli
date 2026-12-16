@@ -227,9 +227,8 @@ unchanged; the assembler owns their strictness.
 
 The CLI launches only the core `desktop` target on this host. The core's
 own browser serve left in 3.0 (the `web` provider's `replace run` hook
-serves `wasm` now), and its `ios` simulator launch with RFC cli#471 I5
-([labelle-ios](https://github.com/labelle-toolkit/labelle-ios)'s `replace
-run` hook launches it now).
+serves `wasm` now), and its `ios` simulator launch with RFC cli#471 I5 (iOS
+has no provider at the moment).
 Every other provider target is launched by its provider, so it must have a
 `replace` hook on `run`, otherwise:
 
@@ -332,11 +331,10 @@ with Flying Platform as the worked example, is
 - The legacy `labelle wasm serve|export` left the core in 3.0: `wasm` is no
   reserved word any more ([migrating to 3.0](migrating-to-3.0.md)). The
   legacy `labelle ios` subcommand followed (RFC cli#471 I5): the word is an
-  unknown command unless a pinned package declares it as a namespace, and
-  iOS builds, runs and bundles through
-  [labelle-ios](https://github.com/labelle-toolkit/labelle-ios) with
-  `--platform=ios`; its settings (formerly the `.ios` block, which the CLI
-  now ignores) live in `providers/ios.json`.
+  unknown command unless a pinned package declares it as a namespace. iOS
+  has no provider at the moment: labelle-ios, which built, ran and bundled
+  it with `--platform=ios` (settings in `providers/ios.json`; the CLI ignores
+  the former `.ios` block), is being archived.
 - `labelle android …` is no built-in any more (cli#405): it is the `android`
   provider's namespace. Without that package pinned, `labelle android` is an
   unknown command — or, inside a project, when the one document the target
