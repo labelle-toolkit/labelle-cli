@@ -50,14 +50,26 @@ in `providers/ios.json`). labelle-ios supported only the sokol backend, and
 both were removed later ([Epic
 labelle-assembler#913](https://github.com/labelle-toolkit/labelle-assembler/issues/913)).
 
-iOS has no provider now. Its registry records were withdrawn
+iOS has no provider now. Its records were withdrawn from the public
+registry
 ([labelle-registry#24](https://github.com/labelle-toolkit/labelle-registry/issues/24)),
-so `labelle build|run|bundle --platform=ios` fails with the no-provider
-error and suggests no package, and the assembler refuses the `ios` target
-and an `.ios` block in `project.labelle`
+so where no pinned provider declares `ios`, `labelle build|run|bundle
+--platform=ios` fails with the no-provider error, and the public registry
+suggests no package (a verified custom registry may still list one).
+Withdrawing the records does not remove an existing pin: a project that
+still pins labelle-ios reaches the assembler, which refuses the `ios`
+target, `.platform = .ios` and an `.ios` block in `project.labelle`
 ([labelle-assembler#951](https://github.com/labelle-toolkit/labelle-assembler/issues/951)).
-Remove `ios` from `.plugins` and the `.ios` block. iOS comes back when a new
-labelle-ios is released to the registry.
+
+To migrate:
+
+- Remove `ios` from `.plugins`, then run `labelle providers resolve` and
+  `--accept` so `labelle.providers.lock` drops its pin.
+- Delete the `.ios` block.
+- If `project.labelle` has `.platform = .ios`, set `.platform = .desktop`
+  (or another supported target): a build without `--platform` uses it.
+
+iOS comes back when a new labelle-ios is released to the registry.
 
 ## 3. SDL2: add the `sdl2` provider
 

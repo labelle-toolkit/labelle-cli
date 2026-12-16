@@ -335,8 +335,9 @@ with Flying Platform as the worked example, is
   has no provider at the moment: labelle-ios, which built, ran and bundled
   it with `--platform=ios` (settings in `providers/ios.json`; the CLI ignores
   the former `.ios` block), was withdrawn from the registry
-  (labelle-registry#24), so `--platform=ios` gets the no-provider error with
-  no package to suggest.
+  (labelle-registry#24): where no pinned provider declares `ios`,
+  `--platform=ios` gets the no-provider error, and the public registry
+  suggests no package (a verified custom registry may still list one).
 - `labelle android …` is no built-in any more (cli#405): it is the `android`
   provider's namespace. Without that package pinned, `labelle android` is an
   unknown command — or, inside a project, when the one document the target
