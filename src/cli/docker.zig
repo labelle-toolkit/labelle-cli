@@ -484,18 +484,43 @@ test "docker: path deps are collected transitively, resolved against their own p
     try std.testing.expectError(error.AbsolutePathDependency, collectPathDeps(arena, target, &found2));
 }
 
+/// One `--mount` bind spec. `-v` splits its value on `:`, so a directory
+/// named e.g. `fsm:dev` cannot be described with it; `--mount` takes
+/// comma-separated `key=value` fields parsed as CSV, so a field holding a
+/// `,` or `"` is quoted (with `"` doubled). Allocated in `arena`.
+fn bindMountSpec(arena: std.mem.Allocator, host: []const u8, container: []const u8, read_only: bool) ![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    try out.appendSlice(arena, "type=bind,");
+    try appendCsvField(arena, &out, "source=", host);
+    try out.append(arena, ',');
+    try appendCsvField(arena, &out, "target=", container);
+    if (read_only) try out.appendSlice(arena, ",readonly");
+    return out.items;
+}
+
+fn appendCsvField(arena: std.mem.Allocator, out: *std.ArrayList(u8), key: []const u8, value: []const u8) !void {
+    const quote = std.mem.indexOfAny(u8, value, ",\"") != null;
+    if (quote) try out.append(arena, '"');
+    try out.appendSlice(arena, key);
+    for (value) |c| {
+        if (c == '"') try out.append(arena, '"');
+        try out.append(arena, c);
+    }
+    if (quote) try out.append(arena, '"');
+}
+
 /// The `docker run` argv for `plan`, with the optional shared Zig cache
 /// volume. Allocated in `arena`.
 fn dockerArgv(arena: std.mem.Allocator, plan: MountPlan, cache_dir: ?[]const u8, script: []const u8) ![]const []const u8 {
     var argv: std.ArrayList([]const u8) = .empty;
     try argv.appendSlice(arena, &.{ "docker", "run", "--rm" });
     for (plan.mounts) |m| {
-        try argv.append(arena, "-v");
-        try argv.append(arena, try arena.print("{s}:{s}{s}", .{ m.host, m.container, if (m.read_only) ":ro" else "" }));
+        try argv.append(arena, "--mount");
+        try argv.append(arena, try bindMountSpec(arena, m.host, m.container, m.read_only));
     }
     if (cache_dir) |dir| {
-        try argv.append(arena, "-v");
-        try argv.append(arena, try arena.print("{s}:/root/.cache/zig", .{dir}));
+        try argv.append(arena, "--mount");
+        try argv.append(arena, try bindMountSpec(arena, dir, "/root/.cache/zig", false));
     }
     try argv.appendSlice(arena, &.{ "ubuntu:24.04", "bash", "-c", script });
     return argv.items;
@@ -508,16 +533,38 @@ test "docker: the argv mounts .labelle read-write, siblings read-only, then the 
     const plan = try planMounts(arena, "/p/game/.labelle", "/p/game/.labelle/desktop_core", &.{"/p/labelle-fsm"});
     const argv = try dockerArgv(arena, plan, "/home/u/.cache/zig", "SCRIPT");
     const expected = [_][]const u8{
-        "docker",                                 "run",                                     "--rm",
-        "-v",                                     "/p/game/.labelle:/labelle/game/.labelle", "-v",
-        "/p/labelle-fsm:/labelle/labelle-fsm:ro", "-v",                                      "/home/u/.cache/zig:/root/.cache/zig",
-        "ubuntu:24.04",                           "bash",                                    "-c",
+        "docker",
+        "run",
+        "--rm",
+        "--mount",
+        "type=bind,source=/p/game/.labelle,target=/labelle/game/.labelle",
+        "--mount",
+        "type=bind,source=/p/labelle-fsm,target=/labelle/labelle-fsm,readonly",
+        "--mount",
+        "type=bind,source=/home/u/.cache/zig,target=/root/.cache/zig",
+        "ubuntu:24.04",
+        "bash",
+        "-c",
         "SCRIPT",
     };
     try std.testing.expectEqual(expected.len, argv.len);
     for (expected, argv) |e, got| try std.testing.expectEqualStrings(e, got);
     const no_cache = try dockerArgv(arena, plan, null, "SCRIPT");
     try std.testing.expectEqual(expected.len - 2, no_cache.len);
+}
+
+test "docker: mount specs keep ':' in paths and quote ',' and '\"'" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    try std.testing.expectEqualStrings(
+        "type=bind,source=/p/fsm:dev,target=/labelle/fsm:dev,readonly",
+        try bindMountSpec(arena, "/p/fsm:dev", "/labelle/fsm:dev", true),
+    );
+    try std.testing.expectEqualStrings(
+        "type=bind,\"source=/p/a,b\",\"target=/labelle/a\"\"b\"",
+        try bindMountSpec(arena, "/p/a,b", "/labelle/a\"b", false),
+    );
 }
 
 /// Run `zig build` inside a Docker container with inherited stdio, sharing
