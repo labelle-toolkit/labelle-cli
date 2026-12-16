@@ -15,6 +15,7 @@ env:
 jobs:
   build-linux-x86_64:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     name: Build Linux x86_64
     steps:
       - uses: actions/checkout@v4
@@ -48,6 +49,7 @@ jobs:
 
   build-linux-arm64:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     name: Build Linux ARM64
     steps:
       - uses: actions/checkout@v4
@@ -81,6 +83,7 @@ jobs:
 
   build-macos-x86_64:
     runs-on: macos-latest
+    timeout-minutes: 15
     name: Build macOS x86_64
     steps:
       - uses: actions/checkout@v4
@@ -114,6 +117,7 @@ jobs:
 
   build-macos-arm64:
     runs-on: macos-latest
+    timeout-minutes: 15
     name: Build macOS ARM64
     steps:
       - uses: actions/checkout@v4
@@ -147,6 +151,7 @@ jobs:
 
   build-windows-x86_64:
     runs-on: windows-latest
+    timeout-minutes: 15
     name: Build Windows x86_64
     steps:
       - uses: actions/checkout@v4
@@ -181,6 +186,7 @@ jobs:
   upload-r2:
     needs: [build-linux-x86_64, build-linux-arm64, build-macos-x86_64, build-macos-arm64, build-windows-x86_64]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     name: Upload to R2
     steps:
       - uses: actions/download-artifact@v4

@@ -34,7 +34,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     # Bounded: toolchain downloads through slow mirrors must fail, not hang
     # for the runner's multi-hour default (PR #291 review).
-    timeout-minutes: 30
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:

@@ -19,6 +19,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     name: Build and Test (${{ matrix.os }})
 
     steps:
@@ -181,6 +182,7 @@ jobs:
     # refuses `--docker` for it. This lane checks that refusal, then builds
     # the desktop target in the container (a Windows cross build).
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout labelle-cli
@@ -305,6 +307,7 @@ jobs:
   versions-integration:
     name: Versions Integration Test
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       LABELLE_ASSEMBLER: ${{ github.workspace }}/labelle-assembler/zig-out/bin/labelle-assembler
 
@@ -643,6 +646,7 @@ jobs:
   progress-e2e:
     name: Progress Feed E2E (cli#319)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       LABELLE_ASSEMBLER: ${{ github.workspace }}/labelle-assembler/zig-out/bin/labelle-assembler
       LABELLE_E2E_DEPS: ${{ github.workspace }}
@@ -708,7 +712,6 @@ jobs:
       # Generous timeout: a cold game build takes minutes on a cold zig
       # cache, plus the forced-failure rebuild.
       - name: Run progress-feed subprocess e2e
-        timeout-minutes: 30
         run: |
           cd labelle-cli
           # LABELLE_ZIG points the CLI's managed-toolchain resolver at
