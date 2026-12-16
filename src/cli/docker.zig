@@ -614,8 +614,14 @@ pub fn runBuild(allocator: std.mem.Allocator, project_dir: []const u8, target_di
 
     const script = try containerScript(arena, install_zig, plan.workdir, effective_cmd);
 
-    // Share the host Zig cache for pre-fetched packages.
-    const cache_dir: ?[]const u8 = zigCacheDir(arena) catch null;
+    // Share the host Zig cache for pre-fetched packages. Unlike `-v`,
+    // `--mount` refuses a missing source, so create it first; if that
+    // fails, build without the (optional) shared cache.
+    const cache_dir: ?[]const u8 = blk: {
+        const dir = zigCacheDir(arena) catch break :blk null;
+        std.Io.Dir.cwd().createDirPath(config.globalIo(), dir) catch break :blk null;
+        break :blk dir;
+    };
     return spawnAndWait(allocator, try dockerArgv(arena, plan, cache_dir, script));
 }
 
