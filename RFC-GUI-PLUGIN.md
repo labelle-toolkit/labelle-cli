@@ -12,7 +12,7 @@ The current GUI integration in labelle-cli violates the **Open/Closed Principle*
 
 ImGui is currently shipped as a **merged package** (such as `labelle_raylib_imgui`) that bundles both the GUI library and the backend renderer into one dependency. This causes:
 
-- **Version lock-in** — the merged package pins its own backend version. If a game wants raylib 5.5 but `raylib-imgui` only supports 5.0, the game must downgrade. The GUI choice should never dictate the rendering backend version.
+- **Version lock-in** — the merged package pins its own backend version. If a game wants a newer backend release than the merged package supports, the game must downgrade. The GUI choice should never dictate the rendering backend version.
 - **Circular dependency risk** — the GUI package bundles the backend, and the assembler needs to wire the backend independently. The dependency arrow goes both ways conceptually, making clean assembly impossible.
 - **Combinatorial explosion** — every new backend or GUI requires a new merged package. That's `N backends × M GUIs` packages instead of `N + M`.
 
@@ -25,7 +25,7 @@ ImGui is currently shipped as a **merged package** (such as `labelle_raylib_imgu
 Instead of merging GUI and backend into one package, separate them into three independent layers:
 
 ```
-backend (raylib)       → version owned by the project
+backend (bgfx)         → version owned by the project
 gui library (cimgui)   → version owned by the GUI plugin
 bridge adapter         → thin glue, depends on both
 ```
@@ -39,7 +39,7 @@ The backend and GUI library version independently. The bridge adapter is the onl
 | **Render-interface** | Clay | Through the engine's `RenderInterface` | No — works with any backend automatically |
 | **Raw-backend** | ImGui | Direct access to backend rendering context | Yes — thin adapter per backend |
 
-Render-interface GUIs are fully portable. Raw-backend GUIs trade portability for power — they need a bridge per backend, but can use the full backend API (e.g., ImGui submitting its own draw commands through raylib).
+Render-interface GUIs are fully portable. Raw-backend GUIs trade portability for power — they need a bridge per backend, but can use the full backend API (e.g., ImGui submitting its own draw commands through bgfx).
 
 ## GUI Plugin Manifest: `gui.labelle`
 
@@ -66,7 +66,7 @@ Each GUI plugin ships a `gui.labelle` manifest that declares its build requireme
     .rendering = .raw_backend,
     .lifecycle = .{ .init = true, .shutdown = true },
     .bridges = .{
-        .raylib = .{ .adapter = "rlimgui_bridge" },
+        .bgfx = .{ .adapter = "bgfx_imgui_bridge" },
     },
 }
 ```
@@ -91,7 +91,7 @@ The game declares its GUI choice in `project.labelle` as a package reference, no
 // project.labelle
 .{
     .name = "my_game",
-    .backend = .raylib,
+    .backend = .bgfx,
     .gui = .{
         .package = "labelle_imgui",
         .version = "0.2.0",
@@ -126,7 +126,7 @@ If a game picks `imgui` + `wgpu` and no bridge exists for that combination, the 
 
 ```
 error: GUI plugin 'imgui' requires a bridge for backend 'wgpu', but none is declared in gui.labelle.
-Available bridges: raylib
+Available bridges: bgfx
 ```
 
 No silent failures, no broken builds.
@@ -153,7 +153,7 @@ The CLI reads `gui.labelle` from that path directly. No fetching, no cache. The 
     .rendering = .raw_backend,
     .lifecycle = .{ .init = true, .shutdown = true },
     .bridges = .{
-        .raylib = .{ .adapter = "rlimgui_bridge", .path = "./bridges/raylib" },
+        .bgfx = .{ .adapter = "bgfx_imgui_bridge", .path = "./bridges/bgfx" },
     },
 }
 ```
@@ -226,7 +226,7 @@ The manifest points to bridge packages by coordinates (path, URL, or package nam
 - `gui.labelle` manifest parser
 - Generic GUI wiring logic in the generator (reads manifest, resolves bridge)
 - Bridge adapter packages for imgui (replacing merged packages):
-  - `rlimgui_bridge` — imports raylib + cimgui, provides glue
+  - `bgfx_imgui_bridge` — imports bgfx + cimgui, provides glue
 
 **Unchanged:**
 - Game-facing API — games still call `g.guiBegin()`, `g.guiEnd()`, etc.

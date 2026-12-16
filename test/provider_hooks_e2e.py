@@ -191,11 +191,11 @@ with tempfile.TemporaryDirectory(prefix="labelle-hooks-") as temp:
 
     def declare(*deps, resources=""):
         (project / "project.labelle").write_text(
-            f'.{{ .name = "game", .zig_version = "{version}", .backend = .raylib, .plugins = .{{ {", ".join(deps)} }}{resources} }}')
+            f'.{{ .name = "game", .zig_version = "{version}", .backend = .bgfx, .plugins = .{{ {", ".join(deps)} }}{resources} }}')
 
     # Reverse alphabetical declaration order is the default for the suite.
     declare(dep_b, dep_a)
-    target_dir = project / ".labelle" / "raylib_desktop"
+    target_dir = project / ".labelle" / "bgfx_desktop"
     zig_out = target_dir / "zig-out"
     exe = zig_out / "bin" / ("game" + exe_suffix)
     lock_file = project / "labelle.lock"
@@ -698,7 +698,7 @@ with tempfile.TemporaryDirectory(prefix="labelle-hooks-") as temp:
     # receives `labelle run`'s options: the same `LABELLE_*` pairs the core
     # launch would set, the tokens after `--`, and the timeout. The CLI maps
     # nothing to any platform; the provider decides how they reach its game.
-    probe_dir = project / ".labelle" / "raylib_probe-target"
+    probe_dir = project / ".labelle" / "bgfx_probe-target"
     probe_out = probe_dir / "zig-out"
     marker = probe_dir / "sentinel-ran"
     PROBE = [hook("gen", "generate", "replace", target="probe-target"),
@@ -937,7 +937,7 @@ with tempfile.TemporaryDirectory(prefix="labelle-hooks-") as temp:
     # cli#466 D5): `--docker` is refused for it by name, before resolution,
     # whatever its plan — even one whose owner replaces `build`, which used
     # to stand in for the container build. No hook runs, nothing generates.
-    replaced_dir = project / ".labelle" / "raylib_android"
+    replaced_dir = project / ".labelle" / "bgfx_android"
     a_manifest.write_text(manifest("fixture-a", [hook("tc", "generate", "before", target="android"),
                                                  hook("build-owned", "build", "replace", target="android")], targets=["android"]))
     for docker_args in (("build", "--platform=android", "--docker", "--target=x86_64-linux"), ("generate", "--platform=android", "--docker")):
@@ -952,7 +952,7 @@ with tempfile.TemporaryDirectory(prefix="labelle-hooks-") as temp:
     # generates. And `run --platform=ios` has no core simulator launch to
     # fall back to: without the owner's `replace run` it is refused like
     # any provider target (`NoRunReplacement`), before any hook runs.
-    ios_dir = project / ".labelle" / "raylib_ios"
+    ios_dir = project / ".labelle" / "bgfx_ios"
     a_manifest.write_text(manifest("fixture-a", [hook("tc", "generate", "before", target="ios")], targets=["ios"]))
     reset()
     refused = run("ios", "build", code=1)
@@ -970,7 +970,7 @@ with tempfile.TemporaryDirectory(prefix="labelle-hooks-") as temp:
     # the core compile runs) and declares `.target_defaults`: the compile
     # gets `-Doptimize=ReleaseSafe` and every hook the same wire `optimize`.
     # An explicit `--optimize` wins; without the default the mode is Zig's.
-    owned_dir = project / ".labelle" / "raylib_android"
+    owned_dir = project / ".labelle" / "bgfx_android"
     owned_log = owned_dir / "configure.log"
     OWNED = [hook("stamp-owned", "build", "after", target="android")]
 
@@ -1042,7 +1042,7 @@ with tempfile.TemporaryDirectory(prefix="labelle-hooks-") as temp:
     assert not (home / "python").exists(), "a managed interpreter already exists"
     a_manifest.write_text(manifest("fixture-a", [hook("sdk", "generate", "before", target="wasm")], targets=["wasm"]))
     declare(dep_a)
-    wasm_dir = project / ".labelle" / "raylib_wasm"
+    wasm_dir = project / ".labelle" / "bgfx_wasm"
     reset()
     bare = run("generate", "--platform=wasm", extra_env=no_python)
     assert "FIXTURE_GENERATE" in bare.stderr, bare.stderr

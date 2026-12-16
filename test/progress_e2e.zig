@@ -14,7 +14,7 @@
 //!      compile → done; link/run may legally be skipped), `elapsed_ms`
 //!      is monotonic, and the terminal record is `done` with
 //!      `exit_code: 0`. While the build runs, a poller thread reads
-//!      `.labelle/raylib_desktop/.build-progress.json` and observes a
+//!      `.labelle/null_desktop/.build-progress.json` and observes a
 //!      non-terminal record, and a `labelle status --json` subprocess
 //!      mid-build agrees; after the build exits the file holds the
 //!      terminal record.
@@ -33,15 +33,18 @@
 //!   - the built CLI at `zig-out/bin/labelle` (the `test-e2e` build step
 //!     depends on the install step, so the binary is always fresh),
 //!   - sibling checkouts of labelle-core / labelle-engine / labelle-gfx /
-//!     labelle-assembler, pinned as `local:` versions in the fixture's
-//!     project.labelle so NO GitHub-release package fetching happens at
-//!     test time (the same pattern as the versions-integration CI job),
+//!     labelle-assembler / labelle-null, pinned as `local:` versions in the
+//!     fixture's project.labelle so NO GitHub-release package fetching
+//!     happens at test time (the same pattern as the versions-integration
+//!     CI job). The fixture uses the headless `null` backend, so the build
+//!     needs no native libraries,
 //!   - a built `labelle-assembler` binary.
 //!
 //! Gating — the test SKIPS unless both are set:
 //!   LABELLE_E2E_DEPS    directory holding the sibling checkouts
 //!                       (labelle-core, labelle-engine, labelle-gfx,
-//!                       labelle-assembler as immediate subdirs)
+//!                       labelle-assembler, labelle-null as immediate
+//!                       subdirs)
 //!   LABELLE_ASSEMBLER   path to a built labelle-assembler binary
 //!                       (inherited by the CLI child, which honors it)
 //! Optional:
@@ -342,7 +345,7 @@ test "progress feed e2e: real build --progress=json, concurrent status file, fai
             return error.FileNotFound;
         };
     }
-    for ([_][]const u8{ "labelle-core", "labelle-engine", "labelle-gfx", "labelle-assembler" }) |sub| {
+    for ([_][]const u8{ "labelle-core", "labelle-engine", "labelle-gfx", "labelle-assembler", "labelle-null" }) |sub| {
         const p = try std.fs.path.join(a, &.{ deps_dir, sub });
         std.Io.Dir.cwd().access(io, p, .{}) catch {
             std.debug.print("progress e2e: sibling checkout '{s}' not found under LABELLE_E2E_DEPS='{s}'\n", .{ sub, deps_dir });
@@ -370,7 +373,8 @@ test "progress feed e2e: real build --progress=json, concurrent status file, fai
         \\.{{
         \\    .name = "progress_e2e", .title = "progress_e2e", .width = 800, .height = 600, .target_fps = 60,
         \\    .y_axis = .up,
-        \\    .backend = .raylib, .ecs = .zig_ecs, .plugins = .{{}},
+        \\    .backend = .null, .ecs = .zig_ecs, .plugins = .{{}},
+        \\    .backend_package = .{{ .name = "null", .repo = "local:{s}/labelle-null", .version = "0.0.0" }},
         \\    .layers = .{{ .{{ .name = "background", .order = 0, .space = .screen }}, .{{ .name = "world", .order = 1, .space = .world }}, .{{ .name = "ui", .order = 2, .space = .screen }} }},
         \\    .core_version = "local:{s}/labelle-core",
         \\    .engine_version = "local:{s}/labelle-engine",
@@ -379,7 +383,7 @@ test "progress feed e2e: real build --progress=json, concurrent status file, fai
         \\    .assembler_version = "local:{s}/labelle-assembler",
         \\}}
         \\
-    , .{ deps_dir, deps_dir, deps_dir, cli_src, deps_dir });
+    , .{ deps_dir, deps_dir, deps_dir, deps_dir, cli_src, deps_dir });
 
     try tmp.dir.createDirPath(io, "progress_e2e/scenes");
     for ([_][]const u8{ "scripts", "prefabs", "assets", "components", "hooks" }) |sub| {
@@ -399,7 +403,7 @@ test "progress feed e2e: real build --progress=json, concurrent status file, fai
     });
 
     const status_path = try std.fs.path.join(a, &.{
-        project_dir, ".labelle", "raylib_desktop", ".build-progress.json",
+        project_dir, ".labelle", "null_desktop", ".build-progress.json",
     });
 
     // ── 1. Happy path: cold build with concurrent status polling ──────

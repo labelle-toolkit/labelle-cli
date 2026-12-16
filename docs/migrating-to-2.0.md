@@ -65,6 +65,10 @@ was raylib. To keep raylib, say so:
 .backend = .raylib,
 ```
 
+> The raylib backend was removed later ([Epic
+> labelle-assembler#913](https://github.com/labelle-toolkit/labelle-assembler/issues/913)).
+> On a current assembler, move a raylib project to bgfx (`.backend = .bgfx`).
+
 A project that already declares `.backend` is unaffected. For Android, the
 packager is verified end to end on bgfx; use labelle-bgfx ≥ 0.30.0, whose build
 hook links one copy of the `labelle_android` JNI helpers (older bgfx fails the
