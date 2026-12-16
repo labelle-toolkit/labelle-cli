@@ -369,7 +369,8 @@ build` hook signed, stripped or patched in `zig-out/` is what runs.
 - `labelle android …` left with cli#405 and `labelle ios …` with RFC cli#471
   I5: neither is a built-in, and `--platform=android` / `--platform=ios` run
   the ordinary hook points of their pinned provider (`ios` has none at the
-  moment: labelle-ios, which declared it, is being archived).
+  moment: labelle-ios, which declared it, was withdrawn,
+  labelle-registry#24).
 - Every provider target must replace `run` (`NoRunReplacement`, [provider
   targets](provider-targets.md#labelle-run)); the core has no launch of its
   own for any of them.

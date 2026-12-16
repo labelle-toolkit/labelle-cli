@@ -7,7 +7,10 @@
 > document is kept as the historical design.
 >
 > **Later removed.** The sokol backend and the labelle-ios provider were
-> removed in 2026-12 ([Epic labelle-assembler#913](https://github.com/labelle-toolkit/labelle-assembler/issues/913)).
+> removed in 2026-12 ([Epic labelle-assembler#913](https://github.com/labelle-toolkit/labelle-assembler/issues/913)),
+> and its registry records withdrawn
+> ([labelle-registry#24](https://github.com/labelle-toolkit/labelle-registry/issues/24)):
+> `--platform=ios` has no provider until a new labelle-ios is released.
 > The sokol-only design below no longer applies to any supported backend.
 
 ## Problem Statement
