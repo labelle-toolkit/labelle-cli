@@ -144,8 +144,9 @@ fn compatWarnings(cfg: project_config.ProjectConfig, comptime emit: bool) u8 {
 /// than a git ref (cli#531): a SHA's digit run is not a major version.
 ///
 /// The shape is strict: an optional `v`/`V`, a numeric core of at least two
-/// dot-separated digit runs, then optionally `-<prerelease>` (letters,
-/// digits, `.`, `-`). Anything else after the core is a ref, so a dotted
+/// dot-separated digit runs, then optionally `-<prerelease>` and/or
+/// `+<build>` (letters, digits, `.`, `-`). Anything else after the core is a
+/// ref, so a dotted
 /// branch such as `4.0/feature` is not taken for engine 4.
 pub fn isVersionPin(pin: []const u8) bool {
     const body = if (pin.len > 0 and (pin[0] == 'v' or pin[0] == 'V')) pin[1..] else pin;
@@ -163,12 +164,19 @@ pub fn isVersionPin(pin: []const u8) bool {
         break;
     }
     if (parts < 2) return false;
-    if (i == body.len) return true;
-    if (body[i] != '-' or i + 1 == body.len) return false;
-    for (body[i + 1 ..]) |c| {
-        if (!std.ascii.isAlphanumeric(c) and c != '.' and c != '-') return false;
-    }
-    return true;
+    // Optional `-<prerelease>`, then optional `+<build>` (semver; parseVersion
+    // ignores the build part), each a non-empty run of identifier chars.
+    if (i < body.len and body[i] == '-') i = identRunEnd(body, i + 1) orelse return false;
+    if (i < body.len and body[i] == '+') i = identRunEnd(body, i + 1) orelse return false;
+    return i == body.len;
+}
+
+/// End of a non-empty run of semver identifier chars (letters, digits, `.`,
+/// `-`) starting at `start`, or null when the run is empty.
+fn identRunEnd(s: []const u8, start: usize) ?usize {
+    var i = start;
+    while (i < s.len and (std.ascii.isAlphanumeric(s[i]) or s[i] == '.' or s[i] == '-')) : (i += 1) {}
+    return if (i == start) null else i;
 }
 
 /// The migration guide for a `cli` pin on an older major line than this
@@ -512,6 +520,12 @@ test "compatWarnings: a commit SHA or branch pin is skipped, not judged as a ver
     try std.testing.expect(!isVersionPin("v"));
     try std.testing.expect(!isVersionPin("abcdef1"));
     try std.testing.expect(!isVersionPin("release-4"));
+    // Semver build metadata, with or without a prerelease (cli#539 review).
+    try std.testing.expect(isVersionPin("4.0.0+build.7"));
+    try std.testing.expect(isVersionPin("v1.30.0-rc.1+sha.abc123"));
+    try std.testing.expect(!isVersionPin("4.0.0+"));
+    try std.testing.expect(!isVersionPin("4.0.0-+b"));
+    try std.testing.expect(!isVersionPin("4.0.0+b/c"));
 }
 
 test "parseVersion: patch is parsed and ordering compares it" {
