@@ -40,6 +40,7 @@ const zig_cache = @import("zig_cache.zig");
 const config = @import("config.zig");
 const launcher_manifest = @import("launcher_manifest.zig");
 const util = @import("util.zig");
+const compatibility = @import("compatibility.zig");
 const cache_publish = @import("cache_publish.zig");
 
 const is_windows = builtin.target.os.tag == .windows;
@@ -239,6 +240,9 @@ pub fn archiveUrl(allocator: std.mem.Allocator, version: []const u8) ![]u8 {
 /// for a major this CLI does not know (0, or one released after it), where
 /// the caller falls through to the default. Add an arm per new engine major.
 pub fn zigVersionForEngine(engine_version: []const u8) ?[]const u8 {
+    // A commit SHA or branch pin names no engine major (cli#531): the lenient
+    // parser would read a short SHA such as `abcdef1` as engine 1.
+    if (!compatibility.isVersionPin(engine_version)) return null;
     const major = util.parseVersion(engine_version) / 1_000_000;
     return switch (major) {
         1...4 => zig_for_engine_1_to_4,
@@ -961,6 +965,11 @@ test "zigVersionForEngine: engine 1-4 -> Zig 0.16.0, engine 5 -> Zig 0.17.1, unk
     }
     // Majors this CLI does not know fall through to the default.
     for ([_][]const u8{ "0.9.0", "6.0.0", "not-a-version", "" }) |ev| {
+        try testing.expect(zigVersionForEngine(ev) == null);
+    }
+    // A commit SHA or branch pin is no engine major either (cli#531), even
+    // when its digits alone would read as one.
+    for ([_][]const u8{ "abcdef1", "fffff5f", "97b146a1c59c57c4088d911671e289ba880a2fae", "release-4", "4.0/feature" }) |ev| {
         try testing.expect(zigVersionForEngine(ev) == null);
     }
 }

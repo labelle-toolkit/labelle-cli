@@ -124,6 +124,8 @@ fn compatWarnings(cfg: project_config.ProjectConfig, comptime emit: bool) u8 {
     for (coreDiamond(cfg)) |d| {
         // `local:<path>` / `@<path>` dev overrides are not version-comparable.
         if (project_config.isLocalVersion(d.pinned) or project_config.isLocalVersion(d.curated)) continue;
+        // A commit SHA or branch pin is not version-comparable either (cli#531).
+        if (!isVersionPin(d.pinned) or !isVersionPin(d.curated)) continue;
         if (!depCompatWarn(d.pinned, d.curated)) continue;
         warnings += 1;
         if (emit) {
@@ -136,6 +138,45 @@ fn compatWarnings(cfg: project_config.ProjectConfig, comptime emit: bool) u8 {
         }
     }
     return warnings;
+}
+
+/// True when `pin` reads as a version (`1.2.3`, `v1.2`, `1.30.0-rc1`) rather
+/// than a git ref (cli#531): a SHA's digit run is not a major version.
+///
+/// The shape is strict: an optional `v`/`V`, a numeric core of at least two
+/// dot-separated digit runs, then optionally `-<prerelease>` and/or
+/// `+<build>` (letters, digits, `.`, `-`). Anything else after the core is a
+/// ref, so a dotted
+/// branch such as `4.0/feature` is not taken for engine 4.
+pub fn isVersionPin(pin: []const u8) bool {
+    const body = if (pin.len > 0 and (pin[0] == 'v' or pin[0] == 'V')) pin[1..] else pin;
+    var i: usize = 0;
+    var parts: usize = 0;
+    while (true) {
+        const start = i;
+        while (i < body.len and std.ascii.isDigit(body[i])) : (i += 1) {}
+        if (i == start) return false; // empty or non-numeric component
+        parts += 1;
+        if (i < body.len and body[i] == '.') {
+            i += 1;
+            continue;
+        }
+        break;
+    }
+    if (parts < 2) return false;
+    // Optional `-<prerelease>`, then optional `+<build>` (semver; parseVersion
+    // ignores the build part), each a non-empty run of identifier chars.
+    if (i < body.len and body[i] == '-') i = identRunEnd(body, i + 1) orelse return false;
+    if (i < body.len and body[i] == '+') i = identRunEnd(body, i + 1) orelse return false;
+    return i == body.len;
+}
+
+/// End of a non-empty run of semver identifier chars (letters, digits, `.`,
+/// `-`) starting at `start`, or null when the run is empty.
+fn identRunEnd(s: []const u8, start: usize) ?usize {
+    var i = start;
+    while (i < s.len and (std.ascii.isAlphanumeric(s[i]) or s[i] == '.' or s[i] == '-')) : (i += 1) {}
+    return if (i == start) null else i;
 }
 
 /// The migration guide for a `cli` pin on an older major line than this
@@ -262,7 +303,10 @@ pub fn parseVersion(version: []const u8) Version {
             part_idx += 1;
             if (part_idx >= 3) break;
         } else if (c >= '0' and c <= '9') {
-            parts[part_idx] = parts[part_idx] * 10 + (c - '0');
+            // Saturating: a pin that is not a version at all (a 40-char
+            // commit SHA, cli#531) can carry a digit run far past u32. This
+            // parser is lenient by design, so it must never trap on input.
+            parts[part_idx] = parts[part_idx] *| 10 +| (c - '0');
         }
     }
 
@@ -433,6 +477,55 @@ test "plugins are never judged against core (issue #230, #332)" {
     // plugin loop.
     try std.testing.expect(@TypeOf(depCompatWarn) == fn ([]const u8, []const u8) bool);
     try std.testing.expect(!@hasDecl(@This(), "pluginCompatWarn"));
+}
+
+test "parseVersion: a commit SHA never traps (cli#531)" {
+    // The SHA from the #531 repro: its digits run past u32 in one component.
+    // The shipped ReleaseSafe build panicked here with integer overflow.
+    const v = parseVersion("97b146a1c59c57c4088d911671e289ba880a2fae");
+    try std.testing.expectEqual(std.math.maxInt(u32), v.major);
+    _ = parseVersion("b3d96482e975a25f132448dbed39e0d28c72d6e9");
+    _ = parseVersion("99999999999999999999.99999999999999999999.99999999999999999999");
+}
+
+test "compatWarnings: a commit SHA or branch pin is skipped, not judged as a version (cli#531)" {
+    for ([_][]const u8{
+        "97b146a1c59c57c4088d911671e289ba880a2fae",
+        "0123456a1c59c57c4088d911671e289ba880a2fa", // few leading digits: must not read as major 123456
+        "1234567",
+        "test-528-fp-trial",
+    }) |pin| {
+        const cfg = project_config.ProjectConfig{ .name = "pin", .engine_version = pin };
+        try std.testing.expectEqual(@as(u8, 0), compatWarnings(cfg, false));
+    }
+    try std.testing.expect(isVersionPin("1.2.3"));
+    try std.testing.expect(isVersionPin("v1.2.3"));
+    try std.testing.expect(isVersionPin("1.0"));
+    try std.testing.expect(isVersionPin("1.30.0-rc1"));
+    try std.testing.expect(!isVersionPin("97b146a1c59c57c4088d911671e289ba880a2fae"));
+    try std.testing.expect(!isVersionPin("1234567"));
+    try std.testing.expect(!isVersionPin("main"));
+    try std.testing.expect(!isVersionPin(""));
+    // Only the numeric core plus an optional `-<prerelease>`: a dotted
+    // branch must not pass for a version (cli#539 review).
+    try std.testing.expect(isVersionPin("V1.2.3"));
+    try std.testing.expect(isVersionPin("1.30.0-rc.1"));
+    try std.testing.expect(!isVersionPin("4.0/feature"));
+    try std.testing.expect(!isVersionPin("4.0.x"));
+    try std.testing.expect(!isVersionPin("123.abc"));
+    try std.testing.expect(!isVersionPin("1.2.3-"));
+    try std.testing.expect(!isVersionPin("1.2.3-rc/1"));
+    try std.testing.expect(!isVersionPin("1."));
+    try std.testing.expect(!isVersionPin("1..2"));
+    try std.testing.expect(!isVersionPin("v"));
+    try std.testing.expect(!isVersionPin("abcdef1"));
+    try std.testing.expect(!isVersionPin("release-4"));
+    // Semver build metadata, with or without a prerelease (cli#539 review).
+    try std.testing.expect(isVersionPin("4.0.0+build.7"));
+    try std.testing.expect(isVersionPin("v1.30.0-rc.1+sha.abc123"));
+    try std.testing.expect(!isVersionPin("4.0.0+"));
+    try std.testing.expect(!isVersionPin("4.0.0-+b"));
+    try std.testing.expect(!isVersionPin("4.0.0+b/c"));
 }
 
 test "parseVersion: patch is parsed and ordering compares it" {
