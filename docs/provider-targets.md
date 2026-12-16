@@ -168,16 +168,6 @@ unpinned — and nothing else in the target directory. The
 [generation gate](#what-the-assembler-generates) and the bundle-replacement
 check below need the hook plans, so they land at the post-install point.
 
-`--docker` is decided before any of this (CLI 3.0, RFC cli#466 D5): the
-container build is the core `desktop` target's only, so a provider target
-requested with `--docker` is refused by name, before the no-provider
-verdict, the prebuild steps or the install:
-
-```
-labelle: --docker builds the `desktop` target only; target 'wasm' comes from a provider, whose hooks and toolchain run on this host
-  build it without --docker (docs/migrating-to-3.0.md)
-```
-
 The resolved target is a string. It names the generated tree
 (`.labelle/<backend>_<target>/`, from the provisional name, so a refused
 target leaves only the `failed` record there), is passed to the assembler's
@@ -418,6 +408,4 @@ assembler receiving `--platform android`, the after-build hook seeing the
 built library and the target dir, the run replacement receiving `run.env`
 with no host launch, `NoRunReplacement` before any build, `labelle android
 run …` reaching the tool verbatim, `bundle --build-number` and a legacy
-`.android` block passing through unchanged. The Docker lane in `ci.yml`
-checks the `--docker` refusal for a provider target, then cross-builds the
-core `desktop` target in the container.
+`.android` block passing through unchanged.
