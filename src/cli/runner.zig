@@ -762,10 +762,15 @@ test "run inherit: a genuine watchdog expiry is 0 (the smoke-run contract) — a
     // return 0 — thirty seconds later, when the child left by itself. The
     // elapsed time is the mechanism: 300 ms deadline + at most the 2 s
     // SIGKILL grace, nowhere near the child's 30 s.
+    //
+    // The bound is set against the child's 30 s, not against the expected
+    // ~2.3 s (cli#580): 10 s failed on a loaded machine (a test run ~4x
+    // slower than usual) although the child was killed. 20 s still proves
+    // the kill, and leaves a wide margin for a slow host.
     const started = monotonicMs();
     try std.testing.expectEqual(@as(u8, 0), try spawnFixture("sleep-exit:30000:9", 300 * std.time.ns_per_ms));
     const elapsed = monotonicMs() - started;
-    try std.testing.expect(elapsed < 10_000);
+    try std.testing.expect(elapsed < 20_000);
 }
 
 /// Monotonic milliseconds (0.16 has no std.time.Timer): the deadline clock
