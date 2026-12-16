@@ -140,6 +140,12 @@ targets. Since cli#471 X3 a macOS target is refused, whether given as
 `--target=<arch>-macos` or taken from a Mac host when `--target` is
 omitted: the container cannot link macOS, so build natively on a Mac.
 
+A relative `.path` dependency in the generated `build.zig.zon` (a local
+plugin checked out next to the project, and that package's own `.path`
+dependencies in turn) is mounted read-only into the container where the
+relative path reaches it, beside `.labelle/` (cli#331). An absolute `.path`
+dependency cannot be mirrored and is refused; build it without `--docker`.
+
 ## `labelle doctor`
 
 The core no longer checks emsdk. It reports only what it owns. The pinned

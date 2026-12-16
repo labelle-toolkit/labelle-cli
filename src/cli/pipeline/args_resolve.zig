@@ -115,6 +115,9 @@ test "dockerRefused: --docker is refused for every provider target, never for th
     try std.testing.expect(!dockerRefused(false, "probe-target"));
     try std.testing.expect(!dockerRefused(true, provider_targets.core_target));
     try std.testing.expect(dockerRefused(true, "probe-target"));
+    // cli#331: a mobile provider target with `--docker` used to build a
+    // HOST binary in the container; it is refused instead.
+    try std.testing.expect(dockerRefused(true, "mobile"));
     // A malformed name is not decided here: `resolve` reports it.
     try std.testing.expect(!dockerRefused(true, "Not A Target"));
 }
