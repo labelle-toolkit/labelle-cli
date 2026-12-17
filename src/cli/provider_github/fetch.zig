@@ -23,6 +23,7 @@ const config = @import("../config.zig");
 const util = @import("../util.zig");
 const cache_publish = @import("../cache_publish.zig");
 const pin_mod = @import("pin.zig");
+const project = @import("../project_config.zig");
 const Pin = pin_mod.Pin;
 const Document = pin_mod.Document;
 const lock_name = pin_mod.lock_name;
@@ -184,6 +185,46 @@ pub fn fetchCommand(a: std.mem.Allocator, root: []const u8, offline: bool, repor
         std.debug.print("Provider archives pinned in {s}: {d} fetched, {d} already cached and verified.\n", .{ lock_name, summary.fetched, summary.cached });
     }
     return summary.has_lock;
+}
+
+/// The lock's pins that no remote `.plugins` entry uses: the project removed
+/// the package, or now declares it from a local path (`local:`, `@`), which
+/// discovery reads instead of the pin (labelle-cli#600). Such a pin is still
+/// fetched and verified, but nothing reads it.
+pub fn unusedPins(a: std.mem.Allocator, pins: []const Pin, plugins: []const project.PluginDep) ![]const Pin {
+    var unused: std.ArrayList(Pin) = .empty;
+    for (pins) |p| {
+        const used = for (plugins) |dep| {
+            if (std.mem.eql(u8, dep.name, p.package)) break !declaredLocal(dep);
+        } else false;
+        if (!used) try unused.append(a, p);
+    }
+    return unused.toOwnedSlice(a);
+}
+
+/// Local in project.labelle itself. A temporary `labelle install plugin <name>
+/// local:<path>` override (`cli_override_source`) does not count: the
+/// committed project still reads the pin once the override is removed.
+fn declaredLocal(dep: project.PluginDep) bool {
+    return std.mem.startsWith(u8, dep.repo, "local:") or std.mem.startsWith(u8, dep.repo, "@");
+}
+
+/// After `labelle install`: name each unused pin and how to drop it. Advisory
+/// only; a project without a lock prints nothing.
+pub fn reportUnusedPins(a: std.mem.Allocator, root: []const u8, plugins: []const project.PluginDep) !void {
+    const bytes = read(a, try std.fs.path.join(a, &.{ root, lock_name }), 1024 * 1024) catch |err| switch (err) {
+        error.FileNotFound => return,
+        else => return err,
+    };
+    const doc = try pin_mod.parse(a, bytes, true);
+    for (try unusedPins(a, doc.providers, plugins)) |p| {
+        const local = for (plugins) |dep| {
+            if (std.mem.eql(u8, dep.name, p.package)) break true;
+        } else false;
+        std.debug.print("labelle: note: {s} pins provider '{s}' {s}, but project.labelle {s}, so the pin is unused; run `labelle providers resolve`, then repeat with --accept, to drop it\n", .{
+            lock_name, p.package, p.version, if (local) "declares it from a local path" else "no longer declares it",
+        });
+    }
 }
 
 // ── Tests ────────────────────────────────────────────────────────────
@@ -447,4 +488,35 @@ test "provider fetch: a cached archive over the size bound is damaged, like a ha
     defer archive_mod.cache_read_limit = saved;
     archive_mod.cache_read_limit = 8;
     try std.testing.expectEqual(Action.replace, (try plan(a, &.{big}))[0].action);
+}
+
+test "provider fetch: a pin is unused once the package is local or gone" {
+    const a = std.testing.allocator;
+    const pins = [_]Pin{
+        .{ .package = "remote", .repo = "o/remote", .version = "0.11.0", .commit = "c", .sha256 = "s" },
+        .{ .package = "localpkg", .repo = "o/localpkg", .version = "0.8.1", .commit = "c", .sha256 = "s" },
+        .{ .package = "gone", .repo = "o/gone", .version = "1.0.0", .commit = "c", .sha256 = "s" },
+    };
+    const plugins = [_]project.PluginDep{
+        .{ .name = "remote", .repo = "github.com/o/remote", .version = "0.11.0" },
+        .{ .name = "localpkg", .repo = "local:../localpkg", .version = "0.8.1" },
+    };
+    const unused = try unusedPins(a, &pins, &plugins);
+    defer a.free(unused);
+    try std.testing.expectEqual(@as(usize, 2), unused.len);
+    try std.testing.expectEqualStrings("localpkg", unused[0].package);
+    try std.testing.expectEqualStrings("gone", unused[1].package);
+}
+
+test "provider fetch: a pin under a temporary local override is still used" {
+    const a = std.testing.allocator;
+    const pins = [_]Pin{
+        .{ .package = "remote", .repo = "o/remote", .version = "0.11.0", .commit = "c", .sha256 = "s" },
+    };
+    const plugins = [_]project.PluginDep{
+        .{ .name = "remote", .repo = "github.com/o/remote", .version = "0.11.0", .cli_override_source = "/tmp/checkout" },
+    };
+    const unused = try unusedPins(a, &pins, &plugins);
+    defer a.free(unused);
+    try std.testing.expectEqual(@as(usize, 0), unused.len);
 }
