@@ -42,7 +42,13 @@ const std = @import("std");
 /// `versions.zon` (its own scaffold defaults): core 4 and engine 7 drop the
 /// gamepad contract (labelle-gamepad#1 Phase E), and the assembler floors
 /// the backend against core 4 (labelle-assembler#955).
-pub const DEFAULT_ASSEMBLER_VERSION = "0.147.0";
+///
+/// 0.150.0 pairs with the core 4.0.0 / engine 8.0.0 / gfx 4.0.0 set in
+/// `versions.zon` (its own scaffold defaults, labelle-assembler#1029), with
+/// a newer builtin backend default and the gfx >= 4.0.0 -> engine >= 8.0.0
+/// floor. It also ships the game-shim fix that lets
+/// event flows see the project's game type (labelle-assembler#1026).
+pub const DEFAULT_ASSEMBLER_VERSION = "0.150.0";
 const builtin = @import("builtin");
 const asm_cache = @import("asm_cache.zig");
 const compatibility = @import("compatibility.zig");
