@@ -108,7 +108,38 @@ fn checkedRepo(repo: []const u8) error{InvalidGitHubRepository}![]const u8 {
 
 /// The diagnostic for a declared package whose `.repo` names another host.
 pub fn reportNonGitHub(dep: project.PluginDep) void {
-    std.debug.print("labelle: package '{s}' declares .repo = \"{s}\", which is not on GitHub; provider pins are GitHub archives only (codeload.github.com). Declare it as \"github.com/<owner>/<name>\".\n", .{ dep.name, dep.repo });
+    std.debug.print("labelle: package '{s}' declares .repo = \"{f}\", which is not on GitHub; provider pins are GitHub archives only (codeload.github.com). Declare it as \"github.com/<owner>/<name>\".\n", .{ dep.name, safeRepo(dep.repo) });
+}
+
+/// A `.repo` value for diagnostics: userinfo (`user:token@`), query and
+/// fragment are dropped so a credential in the URL never reaches a log.
+pub fn safeRepo(repo: []const u8) SafeRepo {
+    return .{ .repo = repo };
+}
+
+pub const SafeRepo = struct {
+    repo: []const u8,
+
+    pub fn format(self: SafeRepo, w: *std.Io.Writer) std.Io.Writer.Error!void {
+        var rest = self.repo;
+        if (std.mem.indexOfAny(u8, rest, "?#")) |end| rest = rest[0..end];
+        var scheme: []const u8 = "";
+        if (std.mem.indexOf(u8, rest, "://")) |i| {
+            scheme = rest[0 .. i + 3];
+            rest = rest[i + 3 ..];
+        }
+        const authority_end = std.mem.indexOfScalar(u8, rest, '/') orelse rest.len;
+        if (std.mem.lastIndexOfScalar(u8, rest[0..authority_end], '@')) |at| rest = rest[at + 1 ..];
+        try w.writeAll(scheme);
+        try w.writeAll(rest);
+    }
+};
+
+test "safeRepo drops userinfo, query and fragment" {
+    var buf: [128]u8 = undefined;
+    try std.testing.expectEqualStrings("https://github.com/o/r", try std.fmt.bufPrint(&buf, "{f}", .{safeRepo("https://user:secret@github.com/o/r?token=x#frag")}));
+    try std.testing.expectEqualStrings("github.com:o/r", try std.fmt.bufPrint(&buf, "{f}", .{safeRepo("git@github.com:o/r")}));
+    try std.testing.expectEqualStrings("github.com/o/r", try std.fmt.bufPrint(&buf, "{f}", .{safeRepo("github.com/o/r")}));
 }
 
 pub const Document = struct {

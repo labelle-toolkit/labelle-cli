@@ -93,6 +93,17 @@ pub const Sources = struct {
         return std.Io.Dir.cwd().realPathFileAlloc(io, path, self.a);
     }
 
+    /// A project that changed a provider's `.version` (or `.repo`) after
+    /// pinning it: name both sides and the fix, instead of a bare error name
+    /// (labelle-cli#600).
+    fn reportStalePin(pin: pin_mod.Pin, dep: project.PluginDep) void {
+        std.debug.print(
+            "labelle: provider '{s}' is pinned in {s} as {s} {s}, but project.labelle declares .repo = \"{f}\", .version = \"{s}\"\n" ++
+                "  run `labelle providers resolve`, review the pin, then repeat with --accept (pass the registry source the lock names, if it is not the public one)\n",
+            .{ pin.package, lock_name, pin.repo, pin.version, pin_mod.safeRepo(dep.repo), dep.version },
+        );
+    }
+
     pub fn projectDir(self: *Sources, root: []const u8, dep: project.PluginDep) !?[]const u8 {
         const bytes = read(self.a, try std.fs.path.join(self.a, &.{ root, lock_name }), 1024 * 1024) catch |err| switch (err) {
             error.FileNotFound => return null,
@@ -114,6 +125,7 @@ pub const Sources = struct {
                     if (err == error.NonGitHubProviderRepository) pin_mod.reportNonGitHub(dep);
                     return err;
                 };
+                reportStalePin(pin, dep);
                 return error.StaleProviderIntegrityPin;
             }
             // Normal commands never download (contract §4); the explicit,
