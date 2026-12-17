@@ -1,6 +1,11 @@
 # Backend texture capabilities
 
 `labelle astc` reads the pinned `.backend_package`'s `backend.manifest.zon`.
+With an assembler that speaks protocol 9 (labelle-assembler#992), it reads
+`backend.manifest.v2.zon` instead when that file declares a `.texture_caps`
+section (cli#592). The assembler picks its blocks from the same file, so both
+sides agree. A v2 section without an entry for the target is the 4x4 default,
+not the legacy file's entry.
 The CLI does not infer upload support from backend names or release versions.
 The build pipeline installs dependencies before conversion. For a standalone
 `labelle astc` on a cold cache, run `labelle install` first.
