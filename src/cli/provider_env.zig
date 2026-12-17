@@ -38,8 +38,8 @@ pub const File = struct {
 };
 
 /// Zig build options the CLI passes (or may pass) itself: `-Doptimize` (from
-/// `--optimize` or the target owner's `target_defaults`) and `-Dtarget`
-/// (`--docker --target`). A provider may not contribute them.
+/// `--optimize` or the target owner's `target_defaults`) and `-Dtarget` (the
+/// compile target, kept reserved). A provider may not contribute them.
 pub const cli_owned_build_options = [_][]const u8{ "optimize", "target" };
 
 /// A Zig build option name: `[A-Za-z_][A-Za-z0-9_-]*`.

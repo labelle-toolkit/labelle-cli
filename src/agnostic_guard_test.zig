@@ -104,9 +104,10 @@ const allowed_words = [_][]const u8{ "macos", "windows", "linux", "darwin", "win
 /// `cli/runner.zig` came clean: 18 entries. RFC cli#471 X2 moved the
 /// vendored stb single-headers to `vendor/stb/` (third-party code lives
 /// outside `src/`), taking `cli/stb_image.h`'s upstream comment with it:
-/// 17 entries. RFC cli#471 X3 refused `--docker` for macOS targets and
-/// deleted the fetch of a third-party copy of Apple's frameworks, so
-/// `cli/docker.zig` came clean: 16 entries. RFC cli#471 D4 deleted the
+/// 17 entries. RFC cli#471 X3 refused container builds for macOS targets
+/// and deleted the fetch of a third-party copy of Apple's frameworks, so
+/// the container build's file came clean (cli#595 later deleted it with
+/// the container build): 16 entries. RFC cli#471 D4 deleted the
 /// CLI's backend enum (the assembler's `describe` names the backend and
 /// the target dir, and `upgrade all` delegates the backend pin to
 /// `labelle-assembler upgrade backend`), so `cli/upgrade.zig` came clean,

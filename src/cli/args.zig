@@ -5,7 +5,6 @@
 //! these lived in cli.zig. Unit tests live in the sibling
 //! args_tests.zig, surfaced to the runner via re-exports in cli.zig.
 const std = @import("std");
-const builtin = @import("builtin");
 const project_config = @import("project_config.zig");
 const util = @import("util.zig");
 const config = @import("config.zig");
@@ -78,8 +77,6 @@ pub const ParsedArgs = struct {
     /// `provider_targets.zig`. A string: the CLI has no list of targets.
     platform_override: ?[]const u8 = null,
     optimize_override: ?[]const u8 = null,
-    docker: bool = false,
-    docker_target: ?[]const u8 = null,
     bake: bool = false,
     /// `labelle build --linux-desktop` (cli#359): write the freedesktop
     /// `.desktop` entry + 256px PNG beside `zig-out/bin` after a desktop
@@ -213,9 +210,7 @@ pub fn classifySeparateValue(next: ?[]const u8) SeparateValue {
 
 /// Parse the flags of `labelle bundle [dir] [--optimize=<mode>]
 /// [--output <dir>] [--build-number <n>] [--platform=<t>] [--progress=<m>]`.
-/// Deliberately NARROWER than `build`'s parser: no `--docker` (the bundle
-/// wraps a host exe; a container-built one may not even be a Mach-O), no
-/// `--scene` (that is a run-time env var, and `bundle` does not run the
+/// Deliberately NARROWER than `build`'s parser: no `--scene` (that is a run-time env var, and `bundle` does not run the
 /// game). `--platform=<t>` selects the target to bundle (RFC #406 phase
 /// 3b): the core `desktop` bundle, or a provider target whose provider
 /// replaces the `bundle` step. `--zig` is accepted like everywhere else so
@@ -397,58 +392,15 @@ pub fn parseOptimizeFlag(arg: []const u8, optimize: *?[]const u8, cmd_name: []co
     return null;
 }
 
-/// A `--docker` build for macOS is refused (cli#471 X3, D6): the container
-/// build cannot link macOS without Apple's frameworks, and the core no longer
-/// fetches a third-party copy of them. Linux and Windows cross builds stay.
-/// The effective target is the explicit `--target`, else the host's own
-/// (`docker.runBuild` falls back to it), so a bare `--docker` on a Mac is
-/// refused too; an OS version suffix (`aarch64-macos.13.0`) does not hide
-/// it. Without `--docker`, `--target` is a no-op the pipeline warns about,
-/// so nothing is refused here. Only commands that reach the container build
-/// ask (`build`, `run`): `generate --docker` generates on the host.
-fn dockerBuildRefused(docker_build: bool, target: ?[]const u8, host_os: std.Target.Os.Tag) bool {
-    if (!docker_build) return false;
-    const t = target orelse return host_os == .macos;
-    var parts = std.mem.splitScalar(u8, t, '-');
-    _ = parts.next() orelse return false; // arch
-    const os_query = parts.next() orelse return false;
-    const os = os_query[0 .. std.mem.indexOfScalar(u8, os_query, '.') orelse os_query.len];
-    return std.mem.eql(u8, os, "macos");
-}
-
-fn refuseDockerBuild(cmd_name: []const u8, docker_build: bool, target: ?[]const u8) bool {
-    if (!dockerBuildRefused(docker_build, target, builtin.target.os.tag)) return false;
-    std.debug.print("labelle {s}: --docker does not cross-compile for macOS (target {s}); pick a Linux or Windows --target, or build natively on a Mac\n", .{ cmd_name, target orelse "defaults to this Mac" });
-    return true;
-}
-
-test "dockerBuildRefused: the effective docker target, macOS only" {
-    try std.testing.expect(dockerBuildRefused(true, "aarch64-macos", .linux));
-    try std.testing.expect(dockerBuildRefused(true, "x86_64-macos-none", .linux));
-    try std.testing.expect(!dockerBuildRefused(true, "x86_64-windows", .macos));
-    try std.testing.expect(!dockerBuildRefused(true, "x86_64-linux-gnu", .macos));
-    try std.testing.expect(!dockerBuildRefused(true, "x86_64-linux-macosish", .linux));
-    try std.testing.expect(dockerBuildRefused(true, "aarch64-macos.13.0", .linux));
-    try std.testing.expect(dockerBuildRefused(true, "x86_64-macos.12.0...14.0-none", .linux));
-    // No --target: the host's own target.
-    try std.testing.expect(dockerBuildRefused(true, null, .macos));
-    try std.testing.expect(!dockerBuildRefused(true, null, .linux));
-    // Without --docker nothing is refused.
-    try std.testing.expect(!dockerBuildRefused(false, "aarch64-macos", .linux));
-    try std.testing.expect(!dockerBuildRefused(false, null, .macos));
-}
-
-/// Parse [dir], --scene, --platform, --optimize, --progress, --docker, --target
+/// Parse [dir], --scene, --platform, --optimize, --progress
 /// and (build only) --linux-desktop flags for generate/build commands.
 /// `args` is `anytype` so tests can drive it with an in-memory iterator.
-pub fn parseDirAndScene(args: anytype, cmd_name: []const u8) ?struct { dir: []const u8, scene: ?[]const u8, platform: ?[]const u8, optimize: ?[]const u8, docker_build: bool, docker_target: ?[]const u8, bake: bool, progress_mode: progress.Mode, linux_desktop: bool, allow_older_cli: bool } {
+pub fn parseDirAndScene(args: anytype, cmd_name: []const u8) ?struct { dir: []const u8, scene: ?[]const u8, platform: ?[]const u8, optimize: ?[]const u8, bake: bool, progress_mode: progress.Mode, linux_desktop: bool, allow_older_cli: bool } {
     var dir: []const u8 = ".";
     var dir_set = false;
     var scene: ?[]const u8 = null;
     var platform: ?[]const u8 = null;
     var optimize: ?[]const u8 = null;
-    var docker_build = false;
-    var docker_target: ?[]const u8 = null;
     var bake = false;
     var progress_mode: progress.Mode = .human;
     var linux_desktop = false;
@@ -479,21 +431,8 @@ pub fn parseDirAndScene(args: anytype, cmd_name: []const u8) ?struct { dir: []co
         if (parsePlatformFlag(arg, &platform, cmd_name) orelse return null) continue;
         if (parseOptimizeFlag(arg, &optimize, cmd_name) orelse return null) continue;
         if (parseProgressFlag(arg, &progress_mode, cmd_name) orelse return null) continue;
-        if (std.mem.eql(u8, arg, "--docker")) {
-            docker_build = true;
-            continue;
-        }
         if (std.mem.eql(u8, arg, "--bake")) {
             bake = true;
-            continue;
-        }
-        if (std.mem.startsWith(u8, arg, "--target=")) {
-            const val = arg["--target=".len..];
-            if (val.len == 0) {
-                std.debug.print("labelle {s}: --target requires a value (e.g. --target=x86_64-windows)\n", .{cmd_name});
-                return null;
-            }
-            docker_target = val;
             continue;
         }
         if (parseToolchainFlag(arg, args, cmd_name)) |consumed| {
@@ -511,9 +450,7 @@ pub fn parseDirAndScene(args: anytype, cmd_name: []const u8) ?struct { dir: []co
             dir_set = true;
         }
     }
-    // `generate --docker` never reaches the container build.
-    if (!std.mem.eql(u8, cmd_name, "generate") and refuseDockerBuild(cmd_name, docker_build, docker_target)) return null;
-    return .{ .dir = dir, .scene = scene, .platform = platform, .optimize = optimize, .docker_build = docker_build, .docker_target = docker_target, .bake = bake, .progress_mode = progress_mode, .linux_desktop = linux_desktop, .allow_older_cli = allow_older_cli };
+    return .{ .dir = dir, .scene = scene, .platform = platform, .optimize = optimize, .bake = bake, .progress_mode = progress_mode, .linux_desktop = linux_desktop, .allow_older_cli = allow_older_cli };
 }
 
 /// cli#485: the run-time budget of a `labelle run --headless` given no
@@ -561,13 +498,13 @@ pub fn resolveRunTimeout(explicit_ns: ?u64, timeout_given: bool, headless: bool,
     return .{ .timeout_ns = default_ns, .defaulted = true };
 }
 
-/// Parse [dir], --scene, --timeout, --platform, --optimize, --docker, and --target flags for run command (explicit or implicit).
+/// Parse [dir], --scene, --timeout, --platform and --optimize flags for run command (explicit or implicit).
 ///
 /// A bare `--` token switches the parser into "passthrough" mode: every
 /// subsequent token is collected verbatim into `parsed_args.extra_args`
 /// without flag interpretation, so callers can forward args to the game
 /// binary via `zig build run -- <extras>` (see run_cmd handler).
-pub fn parseRunArgs(args: anytype, cmd_name: []const u8, allow_dir: bool, parsed_args: *ParsedArgs) ?struct { dir: []const u8, scene: ?[]const u8, timeout_ns: ?u64, platform: ?[]const u8, optimize: ?[]const u8, docker_build: bool, docker_target: ?[]const u8, bake: bool, screenshot_path: ?[]const u8, screenshot_after_ns: ?u64 } {
+pub fn parseRunArgs(args: anytype, cmd_name: []const u8, allow_dir: bool, parsed_args: *ParsedArgs) ?struct { dir: []const u8, scene: ?[]const u8, timeout_ns: ?u64, platform: ?[]const u8, optimize: ?[]const u8, bake: bool, screenshot_path: ?[]const u8, screenshot_after_ns: ?u64 } {
     var dir: []const u8 = ".";
     var dir_set = !allow_dir;
     var scene: ?[]const u8 = null;
@@ -575,8 +512,6 @@ pub fn parseRunArgs(args: anytype, cmd_name: []const u8, allow_dir: bool, parsed
     var timeout_given = false;
     var platform: ?[]const u8 = null;
     var optimize: ?[]const u8 = null;
-    var docker_build = false;
-    var docker_target: ?[]const u8 = null;
     var bake = false;
     var screenshot_path: ?[]const u8 = null;
     var screenshot_after_ns: ?u64 = null;
@@ -606,21 +541,8 @@ pub fn parseRunArgs(args: anytype, cmd_name: []const u8, allow_dir: bool, parsed
         if (parseProgressFlag(arg, &parsed_args.progress_mode, cmd_name)) |consumed| {
             if (consumed) continue;
         } else return null;
-        if (std.mem.eql(u8, arg, "--docker")) {
-            docker_build = true;
-            continue;
-        }
         if (std.mem.eql(u8, arg, "--bake")) {
             bake = true;
-            continue;
-        }
-        if (std.mem.startsWith(u8, arg, "--target=")) {
-            const val = arg["--target=".len..];
-            if (val.len == 0) {
-                std.debug.print("labelle {s}: --target requires a value (e.g. --target=x86_64-windows)\n", .{cmd_name});
-                return null;
-            }
-            docker_target = val;
             continue;
         }
         if (std.mem.eql(u8, arg, "--watch")) {
@@ -707,12 +629,6 @@ pub fn parseRunArgs(args: anytype, cmd_name: []const u8, allow_dir: bool, parsed
     if (screenshot_after_ns != null and screenshot_path == null) {
         std.debug.print("labelle {s}: warning: --after has no effect without --screenshot\n", .{cmd_name});
     }
-    // A container build never reaches a watch session: the rebuilds run on
-    // this host, next to the replacement.
-    if (parsed_args.run_watch and docker_build) {
-        std.debug.print("labelle {s}: --watch cannot be combined with --docker\n", .{cmd_name});
-        return null;
-    }
     // cli#485: a headless run with no `--timeout` gets the default budget,
     // through the same `timeout_ns` an explicit `--timeout` sets — so the
     // watchdog, the exit status and the run hooks' `timeout_ms` are exactly
@@ -720,8 +636,7 @@ pub fn parseRunArgs(args: anytype, cmd_name: []const u8, allow_dir: bool, parsed
     const resolved = resolveRunTimeout(timeout_ns, timeout_given, parsed_args.headless, headlessDefaultTimeoutNs());
     timeout_ns = resolved.timeout_ns;
     parsed_args.timeout_defaulted = resolved.defaulted;
-    if (refuseDockerBuild(cmd_name, docker_build, docker_target)) return null;
-    return .{ .dir = dir, .scene = scene, .timeout_ns = timeout_ns, .platform = platform, .optimize = optimize, .docker_build = docker_build, .docker_target = docker_target, .bake = bake, .screenshot_path = screenshot_path, .screenshot_after_ns = screenshot_after_ns };
+    return .{ .dir = dir, .scene = scene, .timeout_ns = timeout_ns, .platform = platform, .optimize = optimize, .bake = bake, .screenshot_path = screenshot_path, .screenshot_after_ns = screenshot_after_ns };
 }
 
 /// Collect all remaining args into extra_args buffer.

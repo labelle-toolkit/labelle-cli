@@ -1,8 +1,7 @@
 //! The build and bundle stages: the `build` hook phases around the core
-//! build (docker or host `zig build` and the `labelle build` packaging
+//! build (`zig build` and the `labelle build` packaging
 //! finalisation), and the `bundle` step.
 const std = @import("std");
-const docker = @import("../docker.zig");
 const runner = @import("../runner.zig");
 const bundle = @import("../bundle.zig");
 const linux_desktop = @import("../linux_desktop.zig");
@@ -11,7 +10,7 @@ const provider_env = @import("../provider_env.zig");
 const Context = @import("context.zig").Context;
 
 /// Provider hooks on `build` (contract §6) wrap the whole core build —
-/// docker or host `zig build` plus the packaging finalisation — with
+/// `zig build` plus the packaging finalisation — with
 /// `output_dir` = the target's `zig-out/`. A `replace` hook stands in for
 /// all of it. Hooks report under the `compile` phase.
 ///
@@ -30,7 +29,6 @@ pub fn run(
     const target_dir = cx.target_dir;
     const target = cx.target;
     const reporter = cx.reporter;
-    const effective_optimize = cx.effective_optimize;
     const hook_site = cx.hook_site;
     const hook_plans = cx.hook_plans;
 
@@ -58,19 +56,7 @@ pub fn run(
             if (code != 0) return code;
             break :core_build;
         }
-        if (parsed_args.docker) {
-            // Docker builds get phase-level progress only: the toolchain (and
-            // its progress pipe) lives inside the container.
-            if (reporter) |r| r.beginPhaseOrStep(.compile, "docker build");
-            std.debug.print("labelle: building via docker...\n", .{});
-            const docker_exit = try docker.runBuild(allocator, project_dir, target_dir, parsed_args.docker_target, effective_optimize);
-            if (reporter) |r| r.clearSpinner();
-            if (docker_exit != 0) {
-                if (reporter) |r| r.finishFailed(docker_exit, "docker build failed");
-                std.debug.print("labelle: docker build failed (exit code {d})\n", .{docker_exit});
-                return error.BuildFailed;
-            }
-        } else if (reporter) |r| {
+        if (reporter) |r| {
             // cli#284: spawn `zig build` with Zig's std.Progress IPC pipe
             // attached — live node names + keepalives flow into the feed
             // during the compile (see runner.zig for what Zig 0.16 actually
@@ -117,12 +103,10 @@ pub fn run(
             // Linux `.desktop` entry + icon (cli#359): after a desktop build,
             // write `zig-out/<exe>.desktop` + `zig-out/<exe>.png` beside `bin/`
             // — automatically on a Linux host, or anywhere with
-            // `--linux-desktop`. Skipped under `--docker`: that exe was built
-            // for the container's target and the entry's absolute paths would
-            // describe this host, not the one that will run it. `run` is
+            // `--linux-desktop`. `run` is
             // deliberately left alone — the entry is a packaging artifact.
             // Core desktop only: a provider target is packaged by its provider.
-            if (!parsed_args.docker and target.provider == null and linux_desktop.shouldEmit(parsed_args.linux_desktop)) {
+            if (target.provider == null and linux_desktop.shouldEmit(parsed_args.linux_desktop)) {
                 const entry_path = try linux_desktop.createFromBuild(allocator, project_dir, target_dir, parsed);
                 allocator.free(entry_path);
             }

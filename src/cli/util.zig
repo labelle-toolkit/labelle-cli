@@ -95,9 +95,9 @@ pub fn runCmd(allocator: std.mem.Allocator, argv: []const []const u8) !std.proce
 /// assembler bakes into `build.zig` (labelle-assembler#362). The
 /// assembler now names the desktop binary after the project so a running
 /// game is identifiable by `pgrep -f <name>` instead of every project
-/// building to an indistinguishable `zig-out/bin/game`. The `--docker`
-/// run path execs the built binary by absolute path, so it must derive
-/// the same name to locate it.
+/// building to an indistinguishable `zig-out/bin/game`. The `run` launch
+/// execs the built binary directly, so it must derive the same name to
+/// locate it.
 ///
 /// Keeps only `[A-Za-z0-9_-]` (byte-identical to the assembler's
 /// `sanitizeExeName`); every other byte is dropped, falling back to
@@ -253,7 +253,7 @@ pub fn parseDuration(input: []const u8) ?u64 {
 // --- Tests ---
 
 /// `sanitizeExeName` must stay byte-identical to the assembler's helper
-/// of the same name (labelle-assembler#362), so the docker run path
+/// of the same name (labelle-assembler#362), so the `run` launch
 /// resolves the same `zig-out/bin/<name>` the build.zig produced.
 pub const SanitizeExeName = struct {
     test "passes through a clean name" {

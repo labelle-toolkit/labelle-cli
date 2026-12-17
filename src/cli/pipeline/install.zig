@@ -315,71 +315,6 @@ test "coreGenerateGate: describe refuses an unsupported pair" {
     try std.testing.expect(coreGenerateGate(false, d) == .unsupported);
 }
 
-/// A build path that cannot carry what a provider supplies for the target.
-/// Such a path refuses before anything runs rather than silently bypassing
-/// the provider (RFC cli#466 A1):
-/// - `--docker` builds inside a container that never sees a hook's
-///   environment contribution (contract §2 `env_file`); it does pass the
-///   effective optimize mode through as `-Doptimize`, so a target default
-///   is honoured there. Only a command that reaches that container build
-///   refuses: `labelle generate --docker` stops after generation, which
-///   runs on the host (the assembler and the hooks receive the
-///   contributions) and invokes no zig; and when the target owner replaces `build`,
-///   its hook stands in for the container build and gets the
-///   contributions like every hook.
-/// (The legacy platform subcommand's own build, refused for both the
-/// contributions and the owner's optimize default, left with cli#471 I5.)
-pub const Bypass = enum {
-    docker_env,
-
-    pub fn message(self: Bypass) []const u8 {
-        return switch (self) {
-            .docker_env => "--docker doesn't carry provider environment contributions; build without --docker",
-        };
-    }
-};
-
-/// Pure. `contributor` is the plan's first hook that can contribute an
-/// environment (`provider_hooks.planContributor`); `build_replaced`
-/// whether the plan has a `replace` hook on `build`. The target owner's
-/// optimize default never refuses: `--docker` passes it as `-Doptimize`.
-pub fn providerBypass(command: args_mod.Command, docker: bool, contributor: bool, build_replaced: bool) ?Bypass {
-    if (docker and contributor and reachesContainerBuild(command) and !build_replaced) return .docker_env;
-    return null;
-}
-
-/// The commands whose `--docker` run reaches `docker.runBuild`: every one
-/// that goes on past generation into the shared build step.
-fn reachesContainerBuild(command: args_mod.Command) bool {
-    return switch (command) {
-        .build, .run, .bundle_cmd => true,
-        else => false,
-    };
-}
-
-test "providerBypass: a path that cannot carry a provider's input refuses instead of bypassing it" {
-    // Nothing to carry: every path keeps today's behaviour.
-    for ([_]args_mod.Command{ .build, .run, .generate, .bundle_cmd }) |command| {
-        try std.testing.expect(providerBypass(command, false, false, false) == null);
-        try std.testing.expect(providerBypass(command, true, false, false) == null);
-    }
-    // --docker: contributions are refused.
-    try std.testing.expectEqual(Bypass.docker_env, providerBypass(.build, true, true, false).?);
-    try std.testing.expectEqual(Bypass.docker_env, providerBypass(.run, true, true, false).?);
-    try std.testing.expectEqual(Bypass.docker_env, providerBypass(.bundle_cmd, true, true, false).?);
-    // `labelle generate --docker` never reaches the container build: its
-    // generation runs on the host with the contributions.
-    try std.testing.expect(providerBypass(.generate, true, true, false) == null);
-    // A `replace build` hook stands in for the container build and gets the
-    // contributions like every hook: nothing is bypassed.
-    for ([_]args_mod.Command{ .build, .run, .bundle_cmd }) |command| {
-        try std.testing.expectEqual(Bypass.docker_env, providerBypass(command, true, true, false).?);
-        try std.testing.expect(providerBypass(command, true, true, true) == null);
-    }
-    // Without --docker the shared pipeline carries the contributions.
-    try std.testing.expect(providerBypass(.build, false, true, false) == null);
-}
-
 /// Whether `labelle run` must be refused before the build
 /// (`error.NoRunReplacement`): a provider target and no `replace run` hook
 /// in the plan. The core has no launch of its own for any provider target
@@ -421,24 +356,16 @@ test "a rejected shader override stops the cold build before any package is inst
         // The same gate the cold and watched paths share, with the env read
         // replaced by a known-bad value.
         fn badOverride(alloc: std.mem.Allocator, dir: []const u8) anyerror!void {
-            return material_toolchain.preflightWith(alloc, dir, "shaderc", .native);
-        }
-        fn badDockerOverride(alloc: std.mem.Allocator, dir: []const u8) anyerror!void {
-            return material_toolchain.preflightWith(alloc, dir, "shaderc", .docker);
+            return material_toolchain.preflightWith(alloc, dir, "shaderc");
         }
         fn goodOverride(alloc: std.mem.Allocator, dir: []const u8) anyerror!void {
-            return material_toolchain.preflightWith(alloc, dir, "/bin/sh", .native);
+            return material_toolchain.preflightWith(alloc, dir, "/bin/sh");
         }
     };
 
     Spy.installed = false;
     try std.testing.expectError(error.ShadercOverrideMustBeAbsolute, gateThenInstall(a, project, Spy.badOverride, Spy{}));
     // The point of the move: the network-bound install never ran.
-    try std.testing.expect(!Spy.installed);
-
-    // `--docker` takes the same ordering, not a bypass.
-    Spy.installed = false;
-    try std.testing.expectError(error.ShadercOverrideMustBeAbsolute, gateThenInstall(a, project, Spy.badDockerOverride, Spy{}));
     try std.testing.expect(!Spy.installed);
 
     // A valid override still reaches the install, so the assertions above

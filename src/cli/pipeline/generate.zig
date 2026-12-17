@@ -22,7 +22,7 @@ const gateThenInstall = @import("install.zig").gateThenInstall;
 ///
 /// `build` / `run` are not assembler subcommands: the subsequent
 /// `zig build` invocation and binary launch stay CLI-side (see below).
-/// The CLI owns docker orchestration, the watch supervision and
+/// The CLI owns the watch supervision and
 /// `--timeout` — generation is the only
 /// step the assembler binary delegates.
 /// `parsed_args.scene_override` is intentionally NOT forwarded to the
@@ -64,8 +64,7 @@ pub fn run(cx: *const Context, generate_out: []const u8) !?u8 {
     const hook_plans = cx.hook_plans;
 
     {
-        const gate: *const fn (std.mem.Allocator, []const u8) anyerror!void = if (parsed_args.docker) material_toolchain.preflightDocker else material_toolchain.preflight;
-        const code = try beforeGenerate(hook_site, hook_plans.generate.before, generate_out, project_dir, gate);
+        const code = try beforeGenerate(hook_site, hook_plans.generate.before, generate_out, project_dir, material_toolchain.preflight);
         if (code != 0) return code;
     }
     core_generate: {
@@ -291,7 +290,7 @@ test "pipeline: the shader override is re-gated after the before-generate hooks"
         // known-bad value.
         fn badOverride(alloc: std.mem.Allocator, dir: []const u8) anyerror!void {
             gate_ran = true;
-            return material_toolchain.preflightWith(alloc, dir, "shaderc", .native);
+            return material_toolchain.preflightWith(alloc, dir, "shaderc");
         }
     };
     Fixture.materials = try std.fs.path.join(a, &.{ project, "materials" });

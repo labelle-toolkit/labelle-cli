@@ -204,7 +204,7 @@ pub fn runSubcommand(
 /// delegate code generation to the assembler binary instead of calling
 /// the in-process `generate()`. `build` / `run` then invoke `zig build`
 /// (and launch the binary) themselves — those steps stay CLI-side because
-/// the CLI owns docker orchestration, the watch supervision, the legacy
+/// the CLI owns the watch supervision, the legacy
 /// deploy path and `--timeout`; only the generation step is delegated.
 ///
 /// The target is forwarded as a plain string (`--target`, protocol 7); the
