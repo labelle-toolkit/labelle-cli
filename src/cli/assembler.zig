@@ -37,7 +37,12 @@ const std = @import("std");
 /// `versions.zon` (its own scaffold defaults): its default backend
 /// floors core >= 3.2.0, and it drops the removed `.gamepad` field and the
 /// backends' gamepad options (labelle-gamepad#1, cli#573).
-pub const DEFAULT_ASSEMBLER_VERSION = "0.144.0";
+///
+/// 0.147.0 pairs with the core 4.0.0 / engine 7.0.0 / gfx 3.0.0 set in
+/// `versions.zon` (its own scaffold defaults): core 4 and engine 7 drop the
+/// gamepad contract (labelle-gamepad#1 Phase E), and the assembler floors
+/// the backend against core 4 (labelle-assembler#955).
+pub const DEFAULT_ASSEMBLER_VERSION = "0.147.0";
 const builtin = @import("builtin");
 const asm_cache = @import("asm_cache.zig");
 const compatibility = @import("compatibility.zig");
