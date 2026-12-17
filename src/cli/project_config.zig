@@ -529,6 +529,19 @@ test "a target block the CLI does not model still parses (the assembler owns its
     try std.testing.expectEqualStrings("legacy", cfg.name);
 }
 
+test "a leftover .gamepad key still parses in the CLI; the assembler names it (cli#573)" {
+    // `.gamepad` / `.gamepad_hidapi` left labelle (labelle-assembler#954):
+    // the assembler refuses them with the "declare the labelle-gamepad
+    // plugin" hint. The CLI's lenient read must not pre-empt that with a
+    // bare parse error of its own.
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const src: [:0]const u8 = ".{ .name = \"pad\", .gamepad = .none, .gamepad_hidapi = true }";
+    const cfg = try @import("util.zig").parseZon(ProjectConfig, arena.allocator(), src, .{ .ignore_unknown_fields = true });
+    try std.testing.expectEqualStrings("pad", cfg.name);
+    try std.testing.expect(!@hasField(ProjectConfig, "gamepad"));
+}
+
 test "project.labelle .build_number parses; absent means null (cli#547)" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
