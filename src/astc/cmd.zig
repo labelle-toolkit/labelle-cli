@@ -190,8 +190,12 @@ pub fn cmdAstc(gpa: std.mem.Allocator, cmd_args: []const []const u8) !void {
     // a package not installed yet, keeps the conservative default.
     var describe_arena: std.heap.ArenaAllocator = .init(allocator);
     defer describe_arena.deinit();
+    // Resolved once, quietly: `describe` (protocol 7) and the sibling names
+    // (protocol 8) both adapt to it, and a standalone `labelle astc` must
+    // not print an "upgrade the assembler" error for a feature it can skip.
+    const assembler_bin: ?assembler_proc.Assembler = assembler_proc.resolveQuiet(describe_arena.allocator(), dir) catch null;
     const described_dir: ?[]const u8 = if (package == null)
-        describedPackageDir(describe_arena.allocator(), dir, platform)
+        describedPackageDir(describe_arena.allocator(), assembler_bin, dir, platform)
     else
         null;
     const selection = if (described_dir) |root|
@@ -216,7 +220,7 @@ pub fn cmdAstc(gpa: std.mem.Allocator, cmd_args: []const []const u8) !void {
 
     // Per-block siblings (cli#401) only for an assembler that looks for
     // them; an older one would miss them and silently ship the PNG.
-    opts.per_block_name = assemblerFindsPerBlockNames(allocator, dir);
+    opts.per_block_name = if (assembler_bin) |bin| bin.protocol >= convert.per_block_protocol else false;
     // The assembler picks each atlas's block from its pin or the target's
     // default; `--block` reaches it only as `generate --astc-block`, which
     // `labelle build` does not pass. Say so instead of writing a file the
@@ -277,8 +281,8 @@ pub fn cmdAstc(gpa: std.mem.Allocator, cmd_args: []const []const u8) !void {
     if (try conflictingBlockPin(allocator, atlases.items)) |clash| {
         if (clash.legacy_overlap) {
             std.debug.print(
-                "labelle astc: '{s}' is atlas '{s}'s per-block output, but also atlas '{s}'s legacy " ++
-                    "output, which this run deletes — rename one of the two textures\n",
+                "labelle astc: '{s}' is atlas '{s}'s output, but also the old-style name of atlas '{s}', " ++
+                    "which this run cleans up — rename one of the two textures\n",
                 .{ clash.out, clash.first, clash.second },
             );
         } else if (clash.different_sources) {
@@ -308,9 +312,7 @@ pub fn cmdAstc(gpa: std.mem.Allocator, cmd_args: []const []const u8) !void {
     // 8x8 file one target's build left for another target that can't load it.
     const astcenc = resolveAstcenc(allocator) catch |err| {
         for (atlases.items) |job| try discardIfNotCurrent(allocator, job);
-        if (opts.per_block_name) {
-            for (atlases.items) |job| try discardLegacySibling(allocator, job);
-        }
+        for (atlases.items) |job| try discardOtherNaming(allocator, job);
         return err;
     };
     defer allocator.free(astcenc);
@@ -321,21 +323,25 @@ pub fn cmdAstc(gpa: std.mem.Allocator, cmd_args: []const []const u8) !void {
     // Migration: with per-block names, a legacy `<name>.astc` an earlier CLI
     // wrote is a leftover at an unknown block. The assembler only falls back
     // to it when the per-block file is missing (a failed encode), which is
-    // exactly when it must not be swapped in.
-    if (opts.per_block_name) {
-        for (atlases.items) |job| try discardLegacySibling(allocator, job);
-    }
+    // exactly when it must not be swapped in. A legacy run drops stale
+    // per-block files for the same reason (`discardOtherNaming`).
+    for (atlases.items) |job| try discardOtherNaming(allocator, job);
 
     std.debug.print("labelle astc: {d} converted, {d} up-to-date, {d} failed\n", .{ tally.converted, tally.cached, tally.failed });
     if (tally.failed > 0) return error.AstcConversionFailed;
 }
 
-/// Whether the project's assembler looks for `<stem>.<block>.astc`
-/// (protocol `convert.per_block_protocol`). Any failure to tell keeps the
-/// legacy name, which every assembler finds.
-fn assemblerFindsPerBlockNames(arena: std.mem.Allocator, project_dir: []const u8) bool {
-    const bin = assembler_proc.resolve(arena, project_dir, "generate") catch return false;
-    return bin.protocol >= convert.per_block_protocol;
+/// The job's sibling under the OTHER naming, dropped so the assembler can
+/// never prefer it to this run's file:
+/// - per-block run: the legacy `<stem>.astc` (migration), always;
+/// - legacy run (protocol < 8, or the probe failed): `<stem>.<block>.astc`
+///   when it is not current. A protocol-8 assembler prefers it to the fresh
+///   `<stem>.astc`, so an old one would ship old art.
+fn discardOtherNaming(allocator: std.mem.Allocator, job: AtlasJob) error{StaleAstcSiblingUndeletable}!void {
+    if (job.opts.per_block_name) return discardLegacySibling(allocator, job);
+    var per_block = job;
+    per_block.opts.per_block_name = true;
+    return discardIfNotCurrent(allocator, per_block);
 }
 
 /// Delete the legacy shared `<stem>.astc` of a per-block job (migration).
@@ -525,8 +531,9 @@ fn readDeclaredResources(
 /// The installed backend package directory `describe` reports for
 /// `target`, or null (older assembler, lookup or describe failure, package
 /// not installed). Quiet: the caller falls back to the conservative default.
-fn describedPackageDir(arena: std.mem.Allocator, project_dir: []const u8, target: []const u8) ?[]const u8 {
-    const bin = assembler_proc.resolve(arena, project_dir, "generate") catch return null;
+fn describedPackageDir(arena: std.mem.Allocator, assembler_bin: ?assembler_proc.Assembler, project_dir: []const u8, target: []const u8) ?[]const u8 {
+    const bin = assembler_bin orelse return null;
+    if (bin.protocol < assembler_proc.describe_protocol) return null;
     const d = assembler_describe.Describer.init(bin, project_dir).query(arena, target) orelse return null;
     return d.package_dir;
 }
@@ -566,9 +573,9 @@ const BlockClash = struct {
     first_block: convert.BlockSize,
     second_block: convert.BlockSize,
     different_sources: bool,
-    /// `out` is `first`'s per-block output and `second`'s legacy
-    /// `<stem>.astc`, which the per-block migration deletes (`rooms.png`
-    /// at 8x8 next to a `rooms.8x8.png`).
+    /// `out` is `first`'s output and `second`'s sibling under the other
+    /// naming, which `discardOtherNaming` deletes (`rooms.png` at 8x8 next
+    /// to a `rooms.8x8.png`, in either mode).
     legacy_overlap: bool = false,
 };
 
@@ -656,21 +663,22 @@ fn conflictingBlockPinProbe(allocator: std.mem.Allocator, jobs: []const AtlasJob
             .block = job.opts.block,
         });
     }
-    // Per-block runs delete each job's legacy `<stem>.astc` (migration).
-    // That must never be another job's per-block output.
+    // Each run deletes the job's sibling under the other naming
+    // (`discardOtherNaming`). That must never be another job's output.
     for (jobs) |job| {
-        if (!job.opts.per_block_name) continue;
         const src = try std.fs.path.join(allocator, &.{ job.base_dir, job.texture });
         defer allocator.free(src);
         const resolved = try std.fs.path.resolve(allocator, &.{src});
         defer allocator.free(resolved);
-        const legacy = try convert.outputPath(allocator, resolved);
-        defer allocator.free(legacy);
-        const key = try outputCollisionKey(allocator, io, legacy, probe, &case_policy);
+        var other = job.opts;
+        other.per_block_name = !job.opts.per_block_name;
+        const other_out = try convert.siblingPath(allocator, resolved, other);
+        defer allocator.free(other_out);
+        const key = try outputCollisionKey(allocator, io, other_out, probe, &case_policy);
         defer allocator.free(key);
         if (seen.get(key)) |existing| {
             return .{
-                .out = try allocator.dupe(u8, legacy),
+                .out = try allocator.dupe(u8, other_out),
                 .first = existing.name,
                 .second = job.name,
                 .first_block = existing.block,
@@ -1913,6 +1921,50 @@ test "per-block siblings: a failed encode leaves neither its partial file nor th
     try std.testing.expectEqual(@as(usize, 1), tally.failed);
     try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(io, "assets/rooms.4x4.astc", .{}));
     try expectNoScratch(&tmp);
+}
+
+test "legacy siblings: the same name clash is refused in legacy mode too (cli#401)" {
+    const a = std.testing.allocator;
+    const io = config.globalIo();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "assets");
+    try tmp.dir.writeFile(io, .{ .sub_path = "assets/rooms.png", .data = "a" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "assets/rooms.8x8.png", .data = "b" });
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const base = buf[0..try tmp.dir.realPath(io, &buf)];
+
+    // Legacy run: `rooms.8x8.png` writes `rooms.8x8.astc`, the per-block
+    // name the `rooms.png` job drops when it is not current.
+    const jobs = [_]AtlasJob{
+        .{ .name = "rooms_big", .base_dir = base, .texture = "assets/rooms.8x8.png", .opts = .{ .block = .@"4x4" } },
+        .{ .name = "rooms", .base_dir = base, .texture = "assets/rooms.png", .opts = .{ .block = .@"8x8" } },
+    };
+    const clash = (try conflictingBlockPin(a, &jobs)).?;
+    defer a.free(clash.out);
+    try std.testing.expect(clash.legacy_overlap);
+    try std.testing.expectEqualStrings("rooms_big", clash.first);
+    try std.testing.expectEqualStrings("rooms", clash.second);
+}
+
+test "legacy siblings: a legacy run drops a stale per-block sibling, keeps a current one (cli#401)" {
+    const a = std.testing.allocator;
+    const io = config.globalIo();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    // `rooms.8x8.astc` at 8x8, written after the PNG: current for 8x8.
+    const base = try stagePerBlockSiblings(&tmp, &buf, &.{.@"8x8"});
+    const job: AtlasJob = .{ .name = "rooms", .base_dir = base, .texture = "assets/rooms.png", .opts = .{ .block = .@"8x8" } };
+    try discardOtherNaming(a, job);
+    _ = try tmp.dir.statFile(io, "assets/rooms.8x8.astc", .{});
+
+    // A stale one (here: the wrong block inside) would be preferred by a
+    // protocol-8 assembler over the fresh `rooms.astc`: dropped.
+    const wrong = fakeAstcHeader(.@"4x4");
+    try tmp.dir.writeFile(io, .{ .sub_path = "assets/rooms.8x8.astc", .data = &wrong });
+    try discardOtherNaming(a, job);
+    try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(io, "assets/rooms.8x8.astc", .{}));
 }
 
 const test_narrow_caps: convert.BackendCaps = .{};

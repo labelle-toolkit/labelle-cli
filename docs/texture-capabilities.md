@@ -45,7 +45,10 @@ targets with different blocks built from one checkout, one after the other or
 at the same time, never overwrite each other's file or re-encode on a switch.
 astcenc writes a unique scratch file that is renamed into place, so a reader
 never sees a half-written sibling. The legacy shared `<name>.astc` is removed
-on such a run. With an older assembler the CLI keeps writing `<name>.astc`.
+on such a run. With an older assembler the CLI keeps writing `<name>.astc`,
+and drops a `<name>.<block>.astc` that is no longer current, since a newer
+assembler would prefer it. Only a run killed mid-encode leaves its scratch
+file behind; ignore those with `*.tmp-*.astc` in `.gitignore`.
 The assembler resolves the block with the same rule (`src/astc_block.zig`).
 
 Older backend releases without this extension safely use 4x4. To retain an
