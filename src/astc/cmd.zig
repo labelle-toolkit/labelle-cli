@@ -263,7 +263,13 @@ pub fn cmdAstc(gpa: std.mem.Allocator, cmd_args: []const []const u8) !void {
     // per-block names (cli#401) each block is its own file, so only two
     // different sources writing one name still clash.
     if (try conflictingBlockPin(allocator, atlases.items)) |clash| {
-        if (clash.different_sources) {
+        if (clash.legacy_overlap) {
+            std.debug.print(
+                "labelle astc: '{s}' is atlas '{s}'s per-block output, but also atlas '{s}'s legacy " ++
+                    "output, which this run deletes — rename one of the two textures\n",
+                .{ clash.out, clash.first, clash.second },
+            );
+        } else if (clash.different_sources) {
             std.debug.print(
                 "labelle astc: atlases '{s}' and '{s}' use different source textures but both write '{s}' " ++
                     "— give each source a distinct output\n",
@@ -414,7 +420,11 @@ fn convertAtlas(
     }
     // From here the existing sibling (if any) is stale for this target: a
     // failed encode must not leave it behind for the assembler to swap in.
-    if (!encodeAtlas(allocator, astcenc, src, out, opts, tally)) try discardSibling(out);
+    if (!encodeAtlas(allocator, astcenc, src, out, opts, tally)) {
+        // Unless another run published a current sibling meanwhile (cli#401):
+        // that file is right for this target, keep it.
+        if (!siblingIsCurrent(src, out, opts.block)) try discardSibling(out);
+    }
 }
 
 var scratch_serial: std.atomic.Value(u64) = .init(0);
@@ -544,6 +554,10 @@ const BlockClash = struct {
     first_block: convert.BlockSize,
     second_block: convert.BlockSize,
     different_sources: bool,
+    /// `out` is `first`'s per-block output and `second`'s legacy
+    /// `<stem>.astc`, which the per-block migration deletes (`rooms.png`
+    /// at 8x8 next to a `rooms.8x8.png`).
+    legacy_overlap: bool = false,
 };
 
 /// The first pair of atlases writing one `.astc` with disagreeing blocks,
@@ -629,6 +643,30 @@ fn conflictingBlockPinProbe(allocator: std.mem.Allocator, jobs: []const AtlasJob
             .source = owned_source,
             .block = job.opts.block,
         });
+    }
+    // Per-block runs delete each job's legacy `<stem>.astc` (migration).
+    // That must never be another job's per-block output.
+    for (jobs) |job| {
+        if (!job.opts.per_block_name) continue;
+        const src = try std.fs.path.join(allocator, &.{ job.base_dir, job.texture });
+        defer allocator.free(src);
+        const resolved = try std.fs.path.resolve(allocator, &.{src});
+        defer allocator.free(resolved);
+        const legacy = try convert.outputPath(allocator, resolved);
+        defer allocator.free(legacy);
+        const key = try outputCollisionKey(allocator, io, legacy, probe, &case_policy);
+        defer allocator.free(key);
+        if (seen.get(key)) |existing| {
+            return .{
+                .out = try allocator.dupe(u8, legacy),
+                .first = existing.name,
+                .second = job.name,
+                .first_block = existing.block,
+                .second_block = job.opts.block,
+                .different_sources = true,
+                .legacy_overlap = true,
+            };
+        }
     }
     return null;
 }
@@ -1773,6 +1811,40 @@ test "per-block siblings: one texture at two blocks is two files, not a clash (c
     const clash = (try conflictingBlockPin(a, &jobs)).?;
     defer a.free(clash.out);
     try std.testing.expect(!clash.different_sources);
+}
+
+test "per-block siblings: a legacy name that is another atlas's per-block output is refused (cli#401)" {
+    const a = std.testing.allocator;
+    const io = config.globalIo();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "assets");
+    try tmp.dir.writeFile(io, .{ .sub_path = "assets/rooms.png", .data = "a" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "assets/rooms.8x8.png", .data = "b" });
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const base = buf[0..try tmp.dir.realPath(io, &buf)];
+
+    // `rooms.png` at 8x8 writes `rooms.8x8.astc`, which is also the legacy
+    // name of `rooms.8x8.png`: its migration would delete the fresh file.
+    const jobs = [_]AtlasJob{
+        .{ .name = "rooms", .base_dir = base, .texture = "assets/rooms.png", .opts = .{ .block = .@"8x8", .per_block_name = true } },
+        .{ .name = "rooms_big", .base_dir = base, .texture = "assets/rooms.8x8.png", .opts = .{ .block = .@"4x4", .per_block_name = true } },
+    };
+    const clash = (try conflictingBlockPin(a, &jobs)).?;
+    defer a.free(clash.out);
+    try std.testing.expect(clash.legacy_overlap);
+    try std.testing.expectEqualStrings("rooms", clash.first);
+    try std.testing.expectEqualStrings("rooms_big", clash.second);
+    try std.testing.expect(std.mem.endsWith(u8, clash.out, "rooms.8x8.astc"));
+
+    // Same order reversed, and a block that doesn't collide is fine.
+    const reversed = [_]AtlasJob{ jobs[1], jobs[0] };
+    const clash2 = (try conflictingBlockPin(a, &reversed)).?;
+    defer a.free(clash2.out);
+    try std.testing.expect(clash2.legacy_overlap);
+    var fine = jobs;
+    fine[0].opts.block = .@"4x4";
+    try std.testing.expect((try conflictingBlockPin(a, &fine)) == null);
 }
 
 const test_narrow_caps: convert.BackendCaps = .{};
