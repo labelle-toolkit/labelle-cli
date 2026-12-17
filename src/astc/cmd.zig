@@ -217,6 +217,18 @@ pub fn cmdAstc(gpa: std.mem.Allocator, cmd_args: []const []const u8) !void {
     // Per-block siblings (cli#401) only for an assembler that looks for
     // them; an older one would miss them and silently ship the PNG.
     opts.per_block_name = assemblerFindsPerBlockNames(allocator, dir);
+    // The assembler picks each atlas's block from its pin or the target's
+    // default; `--block` reaches it only as `generate --astc-block`, which
+    // `labelle build` does not pass. Say so instead of writing a file the
+    // build silently ignores. (The legacy name is no way out: the assembler
+    // prefers any existing `<name>.<block>.astc` over it.)
+    if (block_explicit and opts.per_block_name) {
+        std.debug.print(
+            "labelle astc: --block {s} writes <name>.{s}.astc, which the assembler only embeds for " ++
+                "`labelle-assembler generate --astc-block {s}`; `labelle build` uses each atlas's pin or the target default\n",
+            .{ opts.block.arg(), opts.block.arg(), opts.block.arg() },
+        );
+    }
 
     var tally = Tally{};
 
@@ -1768,11 +1780,6 @@ test "per-block siblings: a failed encode never touches another target's file (c
     try std.testing.expectEqual(@as(usize, 1), tally.failed);
     try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(io, "assets/rooms.4x4.astc", .{}));
     _ = try tmp.dir.statFile(io, "assets/rooms.8x8.astc", .{});
-    // No scratch file is left behind either.
-    var dir = try tmp.dir.openDir(io, "assets", .{ .iterate = true });
-    defer dir.close(io);
-    var it = dir.iterate();
-    while (try it.next(io)) |entry| try std.testing.expect(std.mem.indexOf(u8, entry.name, ".tmp-") == null);
 }
 
 test "per-block siblings: the legacy shared .astc is removed (migration, cli#401)" {
@@ -1845,6 +1852,67 @@ test "per-block siblings: a legacy name that is another atlas's per-block output
     var fine = jobs;
     fine[0].opts.block = .@"4x4";
     try std.testing.expect((try conflictingBlockPin(a, &fine)) == null);
+}
+
+/// A stand-in astcenc (POSIX): writes `body` to its output argument
+/// (`$3`: colorspace, src, out, block, quality) and exits with `code`.
+fn stageFakeEncoder(tmp: *std.testing.TmpDir, base: []const u8, body: []const u8, code: u8, buf: []u8) ![]const u8 {
+    const io = config.globalIo();
+    var script_buf: [256]u8 = undefined;
+    const script = try std.fmt.bufPrint(&script_buf, "#!/bin/sh\nprintf '{s}' > \"$3\"\nexit {d}\n", .{ body, code });
+    try tmp.dir.writeFile(io, .{ .sub_path = "astcenc-fake", .data = script });
+    try tmp.dir.setFilePermissions(io, "astcenc-fake", .fromMode(0o755), .{});
+    return std.fmt.bufPrint(buf, "{s}/astcenc-fake", .{base});
+}
+
+fn expectNoScratch(tmp: *std.testing.TmpDir) !void {
+    const io = config.globalIo();
+    var dir = try tmp.dir.openDir(io, "assets", .{ .iterate = true });
+    defer dir.close(io);
+    var it = dir.iterate();
+    while (try it.next(io)) |entry| try std.testing.expect(std.mem.indexOf(u8, entry.name, ".tmp-") == null);
+}
+
+test "per-block siblings: a successful encode is renamed from its scratch file (cli#401)" {
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
+    const a = std.testing.allocator;
+    const io = config.globalIo();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const base = try stagePerBlockSiblings(&tmp, &buf, &.{});
+    var enc_buf: [std.fs.max_path_bytes]u8 = undefined;
+    const encoder = try stageFakeEncoder(&tmp, base, "encoded", 0, &enc_buf);
+
+    var tally = Tally{};
+    try convertAtlas(a, encoder, base, "assets/rooms.png", .{ .block = .@"4x4", .per_block_name = true }, &tally);
+    try std.testing.expectEqual(@as(usize, 1), tally.converted);
+    var out_buf: [16]u8 = undefined;
+    try std.testing.expectEqualStrings("encoded", try tmp.dir.readFile(io, "assets/rooms.4x4.astc", &out_buf));
+    try expectNoScratch(&tmp);
+}
+
+test "per-block siblings: a failed encode leaves neither its partial file nor the sibling (cli#401)" {
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
+    const a = std.testing.allocator;
+    const io = config.globalIo();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    // A stale 8x8 sibling for a 4x4 target: the encode must replace it or
+    // remove it, never leave it.
+    const base = try stagePerBlockSiblings(&tmp, &buf, &.{});
+    const stale = fakeAstcHeader(.@"8x8");
+    try tmp.dir.writeFile(io, .{ .sub_path = "assets/rooms.4x4.astc", .data = &stale });
+    var enc_buf: [std.fs.max_path_bytes]u8 = undefined;
+    // Writes half a file, then fails.
+    const encoder = try stageFakeEncoder(&tmp, base, "parti", 1, &enc_buf);
+
+    var tally = Tally{};
+    try convertAtlas(a, encoder, base, "assets/rooms.png", .{ .block = .@"4x4", .per_block_name = true }, &tally);
+    try std.testing.expectEqual(@as(usize, 1), tally.failed);
+    try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(io, "assets/rooms.4x4.astc", .{}));
+    try expectNoScratch(&tmp);
 }
 
 const test_narrow_caps: convert.BackendCaps = .{};
