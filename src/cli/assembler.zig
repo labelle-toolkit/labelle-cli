@@ -32,7 +32,12 @@ const std = @import("std");
 /// project.labelle (labelle-assembler#686), which the CLI reads for
 /// `labelle bundle` (cli#547); an older default would fail `generate` on
 /// a project that sets it.
-pub const DEFAULT_ASSEMBLER_VERSION = "0.132.0";
+///
+/// 0.144.0 pairs with the core 3.2.0 / engine 6.2.2 / gfx 3.0.0 set in
+/// `versions.zon` (its own scaffold defaults): its default backend
+/// floors core >= 3.2.0, and it drops the removed `.gamepad` field and the
+/// backends' gamepad options (labelle-gamepad#1, cli#573).
+pub const DEFAULT_ASSEMBLER_VERSION = "0.144.0";
 const builtin = @import("builtin");
 const asm_cache = @import("asm_cache.zig");
 const compatibility = @import("compatibility.zig");

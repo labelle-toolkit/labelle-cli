@@ -232,7 +232,7 @@ pub fn archiveUrl(allocator: std.mem.Allocator, version: []const u8) ![]u8 {
 /// with. Complete and explicit for every released engine major:
 ///
 ///   - engine 1.x-4.x → Zig 0.16.0
-///   - engine 5.x     → Zig 0.17.1
+///   - engine 5.x-6.x → Zig 0.17.1
 ///
 /// These are constants of their own, NOT `DEFAULT_ZIG_VERSION`: a released
 /// engine never changes compiler, so a project pinned to engine 2.x-4.x keeps
@@ -246,13 +246,13 @@ pub fn zigVersionForEngine(engine_version: []const u8) ?[]const u8 {
     const major = util.parseVersion(engine_version) / 1_000_000;
     return switch (major) {
         1...4 => zig_for_engine_1_to_4,
-        5 => zig_for_engine_5,
+        5...6 => zig_for_engine_5_to_6,
         else => null,
     };
 }
 
 const zig_for_engine_1_to_4 = "0.16.0";
-const zig_for_engine_5 = "0.17.1";
+const zig_for_engine_5_to_6 = "0.17.1";
 
 /// Resolve the Zig VERSION the project requires and where it came from.
 /// Does not consult the path overrides (those short-circuit in `resolveZig`);
@@ -956,15 +956,15 @@ test "archiveUrl builds the modern arch-os triple on ziglang.org" {
     try testing.expect(arch_idx < os_idx);
 }
 
-test "zigVersionForEngine: engine 1-4 -> Zig 0.16.0, engine 5 -> Zig 0.17.1, unknown -> null" {
+test "zigVersionForEngine: engine 1-4 -> Zig 0.16.0, engine 5-6 -> Zig 0.17.1, unknown -> null" {
     for ([_][]const u8{ "1.0.0", "1.65.0", "2.0.0", "2.22.0", "3.4.1", "4.0.0", "4.1.4", "4.99.99" }) |ev| {
         try testing.expectEqualStrings("0.16.0", zigVersionForEngine(ev).?);
     }
-    for ([_][]const u8{ "5.0.0", "5.0.1", "5.12.3" }) |ev| {
+    for ([_][]const u8{ "5.0.0", "5.0.1", "5.12.3", "6.0.0", "6.2.2", "6.3.0" }) |ev| {
         try testing.expectEqualStrings("0.17.1", zigVersionForEngine(ev).?);
     }
     // Majors this CLI does not know fall through to the default.
-    for ([_][]const u8{ "0.9.0", "6.0.0", "not-a-version", "" }) |ev| {
+    for ([_][]const u8{ "0.9.0", "7.0.0", "not-a-version", "" }) |ev| {
         try testing.expect(zigVersionForEngine(ev) == null);
     }
     // A commit SHA or branch pin is no engine major either (cli#531), even
@@ -976,13 +976,14 @@ test "zigVersionForEngine: engine 1-4 -> Zig 0.16.0, engine 5 -> Zig 0.17.1, unk
 
 // The reason the table exists: the CLI default is Zig 0.17.1, and a project
 // pinned to an engine of the Zig 0.16 era must NOT fall through to it.
-test "resolveRequiredVersion: engines 2.x-4.x stay on Zig 0.16.0, not the CLI default; engine 5.x gets 0.17.1" {
+test "resolveRequiredVersion: engines 2.x-4.x stay on Zig 0.16.0, not the CLI default; engines 5.x-6.x get 0.17.1" {
     const alloc = testing.allocator;
     const cases = [_]struct { engine: []const u8, zig: []const u8 }{
         .{ .engine = "2.22.0", .zig = "0.16.0" },
         .{ .engine = "3.4.1", .zig = "0.16.0" },
         .{ .engine = "4.1.4", .zig = "0.16.0" },
         .{ .engine = "5.0.0", .zig = "0.17.1" },
+        .{ .engine = "6.2.2", .zig = "0.17.1" },
     };
     for (cases) |case| {
         // Once from project.labelle, once from labelle.lock alone.
