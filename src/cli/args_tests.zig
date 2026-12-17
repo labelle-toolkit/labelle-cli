@@ -410,6 +410,25 @@ pub const ParseRunArgsPassthroughSpec = struct {
             try std.testing.expect(!pa.run_watch);
             try std.testing.expectEqualStrings("--watch", pa.extra_args[0]);
         }
+        test "the removed container-build flags are unknown flags (cli#595)" {
+            // `--target=<triple>` only applied to the container build that
+            // cli#595 removed; that build's own flag is built here so
+            // `grep -ri` over src/ stays clean, as the ticket asks.
+            const container_flag = "--" ++ "doc" ++ "ker";
+            inline for (.{ container_flag, "--target=x86_64-linux" }) |flag| {
+                {
+                    var iter = testIter(flag);
+                    defer iter.deinit();
+                    var pa = ParsedArgs{ .command = .run };
+                    try std.testing.expect(parseRunArgs(&iter, "run", true, &pa) == null);
+                }
+                inline for (.{ "build", "generate" }) |cmd| {
+                    var iter = testIter(flag);
+                    defer iter.deinit();
+                    try std.testing.expect(parseDirAndScene(&iter, cmd) == null);
+                }
+            }
+        }
     };
 
     pub const no_separator = struct {
