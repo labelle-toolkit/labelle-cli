@@ -98,9 +98,9 @@ pub const Sources = struct {
     /// (labelle-cli#600).
     fn reportStalePin(pin: pin_mod.Pin, dep: project.PluginDep) void {
         std.debug.print(
-            "labelle: provider '{s}' is pinned in {s} as {s} {s}, but project.labelle declares .repo = \"{s}\", .version = \"{s}\"\n" ++
+            "labelle: provider '{s}' is pinned in {s} as {s} {s}, but project.labelle declares .repo = \"{f}\", .version = \"{s}\"\n" ++
                 "  run `labelle providers resolve`, review the pin, then repeat with --accept (pass the registry source the lock names, if it is not the public one)\n",
-            .{ pin.package, lock_name, pin.repo, pin.version, dep.repo, dep.version },
+            .{ pin.package, lock_name, pin.repo, pin.version, pin_mod.safeRepo(dep.repo), dep.version },
         );
     }
 
