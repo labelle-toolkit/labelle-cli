@@ -38,6 +38,16 @@ the backend default. Unsupported explicit flags fail; unsupported atlas pins
 warn and use the backend default. Existing sibling headers are checked before
 reuse, so a capability/default change re-encodes stale blocks.
 
+Siblings are named after their block, `<name>.<block>.astc` (`rooms.4x4.astc`,
+`rooms.8x8.astc`; cli#401), when the project's assembler looks for that name
+first (protocol 8, labelle-assembler#988). Each block is its own file, so two
+targets with different blocks built from one checkout, one after the other or
+at the same time, never overwrite each other's file or re-encode on a switch.
+astcenc writes a unique scratch file that is renamed into place, so a reader
+never sees a half-written sibling. The legacy shared `<name>.astc` is removed
+on such a run. With an older assembler the CLI keeps writing `<name>.astc`.
+The assembler resolves the block with the same rule (`src/astc_block.zig`).
+
 Older backend releases without this extension safely use 4x4. To retain an
 8x8 default, pin a backend release carrying the declaration. In particular,
 the companion bgfx manifest declares 4x4/8x8 with an 8x8 default and web PNG

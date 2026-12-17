@@ -104,18 +104,54 @@ pub const Options = struct {
     block: BlockSize = .@"8x8",
     quality: Quality = .fast,
     colorspace: ColorSpace = .srgb,
+    /// Name the sibling after its block, `<stem>.<block>.astc` (cli#401),
+    /// so each target owns its file: an 8x8 build and a 4x4 build for another target
+    /// from one checkout never overwrite each other or re-encode on a
+    /// switch. Only for an assembler that looks for that name first
+    /// (protocol `per_block_protocol`, labelle-assembler#988); an older one
+    /// only finds the legacy shared `<stem>.astc`.
+    per_block_name: bool = false,
 };
+
+/// The first assembler protocol whose ASTC swap looks for
+/// `<stem>.<block>.astc` before `<stem>.astc` (labelle-assembler#988).
+pub const per_block_protocol: u32 = 8;
+
+/// The `.astc` sibling `opts` writes for `src`: `<stem>.<block>.astc` when
+/// `opts.per_block_name`, else the legacy shared `<stem>.astc`.
+///
+/// The block is resolved by the same rule as the assembler's
+/// `src/astc_block.zig` (per-atlas `.astc_block` pin when the backend's
+/// `.texture_caps` allows it, else the target's `default_block`, 4x4 with
+/// no caps; see `cmd.zig` `resourceOpts` and `capabilities.zig`). Keep the
+/// two in step: the assembler swaps in exactly the name this returns.
+pub fn siblingPath(allocator: std.mem.Allocator, src: []const u8, opts: Options) ![]u8 {
+    if (!opts.per_block_name) return outputPath(allocator, src);
+    return allocator.print("{s}.{s}.astc", .{ stem(src), opts.block.arg() });
+}
+
+/// A unique scratch name next to `out` for one encode: astcenc writes there
+/// and the result is renamed over `out`, so a concurrent build reading or
+/// writing the same sibling never sees a half-written file. Ends in `.astc`
+/// because astcenc picks the output format from the extension.
+pub fn scratchPath(allocator: std.mem.Allocator, out: []const u8, unique: u64) ![]u8 {
+    const base = if (std.ascii.endsWithIgnoreCase(out, ".astc")) out[0 .. out.len - ".astc".len] else out;
+    return allocator.print("{s}.tmp-{x}.astc", .{ base, unique });
+}
+
+fn stem(src: []const u8) []const u8 {
+    return if (std.ascii.endsWithIgnoreCase(src, ".png"))
+        src[0 .. src.len - ".png".len]
+    else
+        src;
+}
 
 /// Map an atlas source path to its `.astc` sibling, co-located with the source:
 /// `assets/background.png` → `assets/background.astc`. A non-`.png` path just
 /// gets `.astc` appended after stripping any extension-less tail is avoided —
 /// we only strip a trailing `.png`. Caller owns the returned slice.
 pub fn outputPath(allocator: std.mem.Allocator, src: []const u8) ![]u8 {
-    const stem = if (std.ascii.endsWithIgnoreCase(src, ".png"))
-        src[0 .. src.len - ".png".len]
-    else
-        src;
-    return allocator.print("{s}.astc", .{stem});
+    return allocator.print("{s}.astc", .{stem(src)});
 }
 
 /// Build the astcenc argv:  `astcenc -cs <src.png> <out.astc> 8x8 -fast`.
@@ -197,6 +233,36 @@ test "outputPath swaps .png for .astc, co-located" {
     const o2 = try outputPath(a, "x/Y.PNG");
     defer a.free(o2);
     try std.testing.expectEqualStrings("x/Y.astc", o2);
+}
+
+test "siblingPath: per-block name when asked, the legacy name otherwise (cli#401)" {
+    const a = std.testing.allocator;
+    const legacy = try siblingPath(a, "assets/rooms.png", .{ .block = .@"8x8" });
+    defer a.free(legacy);
+    try std.testing.expectEqualStrings("assets/rooms.astc", legacy);
+
+    const large = try siblingPath(a, "assets/rooms.png", .{ .block = .@"8x8", .per_block_name = true });
+    defer a.free(large);
+    try std.testing.expectEqualStrings("assets/rooms.8x8.astc", large);
+
+    // Another target's 4x4 sibling is a different file from the 8x8 one.
+    const small = try siblingPath(a, "assets/rooms.PNG", .{ .block = .@"4x4", .per_block_name = true });
+    defer a.free(small);
+    try std.testing.expectEqualStrings("assets/rooms.4x4.astc", small);
+
+    const wide = try siblingPath(a, "x/sheet.png", .{ .block = .@"10x10", .per_block_name = true });
+    defer a.free(wide);
+    try std.testing.expectEqualStrings("x/sheet.10x10.astc", wide);
+}
+
+test "scratchPath keeps the .astc extension and differs per encode" {
+    const a = std.testing.allocator;
+    const one = try scratchPath(a, "assets/rooms.8x8.astc", 0x1f);
+    defer a.free(one);
+    try std.testing.expectEqualStrings("assets/rooms.8x8.tmp-1f.astc", one);
+    const two = try scratchPath(a, "assets/rooms.8x8.astc", 0x20);
+    defer a.free(two);
+    try std.testing.expect(!std.mem.eql(u8, one, two));
 }
 
 test "buildArgs produces the canonical astcenc command" {
