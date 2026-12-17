@@ -128,24 +128,22 @@ pub const ValueFlagSpec = struct {
     };
 
     pub const build_flags = struct {
-        test "`build --scene --docker` is an error, not a scene named `--docker`" {
-            var iter = testIter("--scene --docker");
+        test "`build --scene --bake` is an error, not a scene named `--bake`" {
+            var iter = testIter("--scene --bake");
             defer iter.deinit();
             try std.testing.expect(parseDirAndScene(&iter, "build") == null);
         }
-        test "`build --zig --docker` is an error, not a toolchain path" {
-            var iter = testIter("--zig --docker");
+        test "`build --zig --bake` is an error, not a toolchain path" {
+            var iter = testIter("--zig --bake");
             defer iter.deinit();
             try std.testing.expect(parseDirAndScene(&iter, "build") == null);
         }
-        test "`build --scene intro --docker`: both parsed" {
-            // An explicit Linux target: a bare --docker on a Mac host is
-            // refused (cli#471 X3), and this test is about flag values.
-            var iter = testIter("--scene intro --docker --target=x86_64-linux");
+        test "`build --scene intro --bake`: both parsed" {
+            var iter = testIter("--scene intro --bake");
             defer iter.deinit();
             const r = parseDirAndScene(&iter, "build") orelse return error.TestFailed;
             try std.testing.expectEqualStrings("intro", r.scene.?);
-            try std.testing.expect(r.docker_build);
+            try std.testing.expect(r.bake);
         }
     };
 };

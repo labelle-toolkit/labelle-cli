@@ -32,7 +32,7 @@ test "watched rebuild gates the shader override after the before-generate hooks 
         fn invalidOverride(alloc: std.mem.Allocator, dir: []const u8) anyerror!void {
             // The same gate `preflight` reaches, with the env read
             // replaced by a known-bad value.
-            return material_toolchain.preflightWith(alloc, dir, "shaderc", .native);
+            return material_toolchain.preflightWith(alloc, dir, "shaderc");
         }
     };
     // No assembler exists at this path, so reaching generation is

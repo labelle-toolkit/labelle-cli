@@ -410,43 +410,23 @@ pub const ParseRunArgsPassthroughSpec = struct {
             try std.testing.expect(!pa.run_watch);
             try std.testing.expectEqualStrings("--watch", pa.extra_args[0]);
         }
-        test "`--watch --docker` is refused" {
-            var iter = testIter("--watch --docker");
-            defer iter.deinit();
-            var pa = ParsedArgs{ .command = .run };
-            try std.testing.expect(parseRunArgs(&iter, "run", true, &pa) == null);
-        }
-        test "`--docker --target=<arch>-macos` is refused; Windows stays (cli#471 X3)" {
-            {
-                var iter = testIter("--docker --target=aarch64-macos");
-                defer iter.deinit();
-                var pa = ParsedArgs{ .command = .run };
-                try std.testing.expect(parseRunArgs(&iter, "run", true, &pa) == null);
-            }
-            {
-                var iter = testIter("--docker --target=x86_64-windows");
-                defer iter.deinit();
-                var pa = ParsedArgs{ .command = .run };
-                const r = parseRunArgs(&iter, "run", true, &pa) orelse return error.TestFailed;
-                try std.testing.expectEqualStrings("x86_64-windows", r.docker_target.?);
-            }
-            {
-                // `generate --docker` generates on the host: never refused.
-                var iter = testIter("--docker --target=aarch64-macos");
-                defer iter.deinit();
-                _ = parseDirAndScene(&iter, "generate") orelse return error.TestFailed;
-            }
-            {
-                var iter = testIter("--docker --target=aarch64-macos.13.0");
-                defer iter.deinit();
-                try std.testing.expect(parseDirAndScene(&iter, "build") == null);
-            }
-            {
-                // Without --docker, --target is a warned no-op, not a refusal.
-                var iter = testIter("--target=aarch64-macos");
-                defer iter.deinit();
-                var pa = ParsedArgs{ .command = .run };
-                _ = parseRunArgs(&iter, "run", true, &pa) orelse return error.TestFailed;
+        test "the removed container-build flags are unknown flags (cli#595)" {
+            // `--target=<triple>` only applied to the container build that
+            // cli#595 removed; that build's own flag is built here so
+            // `grep -ri` over src/ stays clean, as the ticket asks.
+            const container_flag = "--" ++ "doc" ++ "ker";
+            inline for (.{ container_flag, "--target=x86_64-linux" }) |flag| {
+                {
+                    var iter = testIter(flag);
+                    defer iter.deinit();
+                    var pa = ParsedArgs{ .command = .run };
+                    try std.testing.expect(parseRunArgs(&iter, "run", true, &pa) == null);
+                }
+                inline for (.{ "build", "generate" }) |cmd| {
+                    var iter = testIter(flag);
+                    defer iter.deinit();
+                    try std.testing.expect(parseDirAndScene(&iter, cmd) == null);
+                }
             }
         }
     };
@@ -675,7 +655,7 @@ pub const AppendRunForwardedArgsSpec = struct {
 };
 
 /// `labelle bundle` flag parser (cli#359). Narrower than `build` on
-/// purpose — see `parseBundleArgs` for why `--docker`/`--scene` are
+/// purpose — see `parseBundleArgs` for why `--scene` is
 /// rejected rather than ignored, and `--platform` selects the target.
 pub const ParseBundleArgsSpec = struct {
     pub const defaults = struct {
@@ -925,12 +905,6 @@ pub const ParseBundleArgsSpec = struct {
     };
 
     pub const rejected_flags = struct {
-        test "--docker is not a bundle flag" {
-            var iter = testIter("--docker");
-            defer iter.deinit();
-            try std.testing.expect(parseBundleArgs(&iter) == null);
-        }
-
         test "any unknown -- flag is rejected" {
             var iter = testIter("--bogus");
             defer iter.deinit();

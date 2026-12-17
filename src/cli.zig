@@ -147,7 +147,7 @@ fn handleToolchainCmd(allocator: std.mem.Allocator, cmd_args: []const []const u8
 /// completion and an error (exit 1) or an explicit code on failure.
 /// The exit status of a command line its parser rejected (it printed the
 /// diagnostic): never 0, so a shell or CI step cannot read a refused
-/// command — `run --watch --docker`, an unknown flag — as a success.
+/// command — an unknown flag, say — as a success.
 const usage_error: u8 = 2;
 
 pub fn main(proc_init: std.process.Init) !u8 {
@@ -188,8 +188,6 @@ pub fn main(proc_init: std.process.Init) !u8 {
             parsed_args.scene_override = result.scene;
             parsed_args.platform_override = result.platform;
             parsed_args.optimize_override = result.optimize;
-            parsed_args.docker = result.docker_build;
-            parsed_args.docker_target = result.docker_target;
             parsed_args.bake = result.bake;
             parsed_args.progress_mode = result.progress_mode;
             parsed_args.linux_desktop = result.linux_desktop;
@@ -222,8 +220,6 @@ pub fn main(proc_init: std.process.Init) !u8 {
             parsed_args.timeout_ns = result.timeout_ns;
             parsed_args.platform_override = result.platform;
             parsed_args.optimize_override = result.optimize;
-            parsed_args.docker = result.docker_build;
-            parsed_args.docker_target = result.docker_target;
             parsed_args.bake = result.bake;
             parsed_args.screenshot_path = result.screenshot_path;
             parsed_args.screenshot_after_ns = result.screenshot_after_ns;
@@ -352,8 +348,6 @@ pub fn main(proc_init: std.process.Init) !u8 {
             parsed_args.timeout_ns = result.timeout_ns;
             parsed_args.platform_override = result.platform;
             parsed_args.optimize_override = result.optimize;
-            parsed_args.docker = result.docker_build;
-            parsed_args.docker_target = result.docker_target;
             parsed_args.bake = result.bake;
             parsed_args.screenshot_path = result.screenshot_path;
             parsed_args.screenshot_after_ns = result.screenshot_after_ns;

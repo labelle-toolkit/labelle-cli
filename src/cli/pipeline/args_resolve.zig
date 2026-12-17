@@ -91,37 +91,6 @@ pub fn resolve(
     return .{ .proceed = .{ .project_root = project_root, .provisional = provisional } };
 }
 
-/// Whether `--docker` must be refused for `requested` (RFC cli#466 D5),
-/// after printing why. The container build is the core target's only: a
-/// provider target's hooks, their environment contributions (contract §2
-/// `env_file`) and the toolchain they provision all live on this host, and
-/// the container sees none of them. Decided from the target NAME alone, so
-/// the refusal lands before the prebuild steps, the install or any
-/// generation, and before the no-provider diagnostic. A malformed name is
-/// left to `resolve`, which reports it.
-pub fn dockerRefused(docker: bool, requested: []const u8) bool {
-    if (!docker) return false;
-    const target = provider_targets.provisional(requested) catch return false;
-    if (target.is_core) return false;
-    std.debug.print(
-        "labelle: --docker builds the `{s}` target only; target '{s}' comes from a provider, whose hooks and toolchain run on this host\n" ++
-            "  build it without --docker (docs/migrating-to-3.0.md)\n",
-        .{ provider_targets.core_target, requested },
-    );
-    return true;
-}
-
-test "dockerRefused: --docker is refused for every provider target, never for the core one" {
-    try std.testing.expect(!dockerRefused(false, "probe-target"));
-    try std.testing.expect(!dockerRefused(true, provider_targets.core_target));
-    try std.testing.expect(dockerRefused(true, "probe-target"));
-    // cli#331: a mobile provider target with `--docker` used to build a
-    // HOST binary in the container; it is refused instead.
-    try std.testing.expect(dockerRefused(true, "mobile"));
-    // A malformed name is not decided here: `resolve` reports it.
-    try std.testing.expect(!dockerRefused(true, "Not A Target"));
-}
-
 /// Why `confirmTarget` refused the requested target. The kind survives to
 /// the `failed` progress record, so a `labelle status --json` consumer can
 /// tell an absent owner (add a provider) from an unpinned one (pin the

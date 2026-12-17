@@ -46,8 +46,7 @@ const FileStamp = struct {
 /// exists to prevent.
 ///
 /// `run_cwd` is the directory the game runs in, which is NOT the user's cwd:
-/// normally `.labelle/<target>/` (so saves land where `zig build run` put
-/// them), but `project_dir` under `--docker`. A relative `--screenshot=shot.png`
+/// `.labelle/<target>/` (so saves land where `zig build run` put them). A relative `--screenshot=shot.png`
 /// is resolved by the game against that cwd, so that is where to look and what
 /// to print — an unqualified relative path would send the user to the wrong
 /// directory.

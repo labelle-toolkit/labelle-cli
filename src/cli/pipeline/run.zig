@@ -1,6 +1,6 @@
 //! The run stage: the `run` hook phases around the launch branches (a
 //! provider's `replace run` hook, with the `--watch` supervision; the host
-//! and docker launches) and the `RunOutcome` plumbing.
+//! launch) and the `RunOutcome` plumbing.
 const std = @import("std");
 const builtin = @import("builtin");
 const runner = @import("../runner.zig");
@@ -25,11 +25,6 @@ const appendRunForwardedArgs = args_mod.appendRunForwardedArgs;
 /// (exit 0 for the CLI, cli#390) or a replacement's reported timeout
 /// (cli#473), and not after a detached simulator or device launch
 /// (`provider_hooks.RunOutcome`).
-///
-/// A cross-compiled `--docker --target=<t>` binary cannot run on this
-/// host, so the core launch is skipped — and with it the whole `run`
-/// step: decided HERE, before the `before run` hooks, so no run hook
-/// prepares (or fails) a launch that never happens (Codex P2 on #420).
 pub fn launch(
     cx: *const Context,
     generate_out: []const u8,
@@ -41,7 +36,6 @@ pub fn launch(
     const timeout_ns = cx.parsed_args.timeout_ns;
     const parsed = cx.parsed;
     const parsed_args = cx.parsed_args;
-    const project_dir = cx.project_dir;
     const target_dir = cx.target_dir;
     const target = cx.target;
     const reporter = cx.reporter;
@@ -49,12 +43,6 @@ pub fn launch(
     const hook_site = cx.hook_site;
     const hook_plans = cx.hook_plans;
 
-    if (crossTargetLaunchSkipped(parsed_args.docker, parsed_args.docker_target, hook_plans.run.replace != null)) |t| {
-        std.debug.print("labelle: cannot run cross-compiled binary (target: {s})\n", .{t});
-        std.debug.print("  binary is at: {s}/zig-out/bin/\n", .{target_dir});
-        if (reporter) |r| r.finishDone(0); // build succeeded; run skipped
-        return 0;
-    }
     const run_out = try provider_hooks.stepOutputDir(hook_arena, target_dir, .run, target.name, null);
     // cli#485: the headless default is announced by the branches that
     // honour it — the host launch's watchdog and a replacement (as its
@@ -112,10 +100,9 @@ pub fn launch(
     // Fingerprint every path the capture could land at BEFORE the game
     // runs, so the post-run report can tell a file this run wrote from one
     // an earlier run left behind. The game's cwd — what a relative path
-    // resolves against — is the project dir under --docker and the target
-    // dir otherwise.
+    // resolves against — is the target dir.
     const screenshot_probe: ?ScreenshotProbe = if (parsed_args.screenshot_path) |path|
-        ScreenshotProbe.init(allocator, path, if (parsed_args.docker) project_dir else target_dir)
+        ScreenshotProbe.init(allocator, path, target_dir)
     else
         null;
     defer if (screenshot_probe) |p| p.deinit(allocator);
@@ -144,48 +131,13 @@ pub fn launch(
             // line is `ScreenshotProbe.report` after the run.
             std.debug.print("labelle: screenshot requested: '{s}'\n", .{path});
         }
-        // For a non-docker run, fold the ZIG_*_CACHE_DIR vars in too so
-        // both the build and run children share the managed cache. For a
-        // docker run there is no managed toolchain, so just add extras.
-        env_map_storage = if (parsed_args.docker)
-            try runner.buildEnvironWithExtra(allocator, extras.items)
-        else
-            try runner.buildZigEnv(allocator, extras.items);
+        // Fold the ZIG_*_CACHE_DIR vars in too so both the build and run
+        // children share the managed cache.
+        env_map_storage = try runner.buildZigEnv(allocator, extras.items);
         env_map_ptr = &env_map_storage.?;
     }
 
-    // When --docker was used, run the built binary directly instead of
-    // calling `zig build run` (local Zig may be broken).
-    if (parsed_args.docker) {
-        // (A cross-compiled binary never reaches here: the launch is
-        // skipped before the run hooks — `crossTargetLaunchSkipped`.)
-        // The assembler names the desktop binary after the project
-        // (sanitized) so concurrent games are distinguishable to
-        // `pgrep` (labelle-assembler#362). Derive the same name here so
-        // the docker run path execs the binary by its real on-disk name.
-        const exe_name = try util.sanitizeExeName(allocator, parsed.name);
-        defer allocator.free(exe_name);
-        const bin_path = try std.fs.path.join(allocator, &.{ target_dir, "zig-out", "bin", exe_name });
-        defer allocator.free(bin_path);
-        var run_args: std.ArrayList([]const u8) = .empty;
-        defer run_args.deinit(allocator);
-        try run_args.append(allocator, bin_path);
-        try appendRunForwardedArgs(&run_args, allocator, parsed_args);
-        if (reporter) |r| r.beginPhaseOrStep(.run, exe_name);
-        noteRunSharesStdout(reporter);
-        const run_outcome = runOutcome(try runner.runInheritTerm(allocator, project_dir, run_args.items, timeout_ns, env_map_ptr));
-        if (run_outcome == .exited_error) {
-            std.debug.print("\nlabelle: process exited with code {d}\n", .{run_outcome.status()});
-        }
-        noteDefaultTimeoutFired(parsed_args, run_outcome);
-        if (screenshot_probe) |p| p.report(allocator);
-        // The game ran: the pipeline is `done` even on a nonzero game
-        // exit — the code is carried in the terminal record, and it is
-        // also the CLI's exit status (cli#390). After hooks run first,
-        // and only when the game itself exited clean — never after the
-        // watchdog's kill, which is also exit 0.
-        return provider_hooks.finishRun(hook_site, hook_plans.run.after, run_out, run_outcome);
-    } else {
+    {
         // Run the game BINARY DIRECTLY rather than via `zig build run`.
         // `zig build run` launches the game in its own child process
         // group, which ESCAPES the --timeout kill: the watchdog signals
@@ -193,7 +145,7 @@ pub fn launch(
         // survives in its separate group, gets reparented to init, and
         // orphans. Run as labelle's own child and the game stays in the
         // process group the watchdog signals, so SIGTERM→SIGKILL
-        // actually reaches it. Mirrors the --docker path.
+        // actually reaches it.
         //
         // Keep the game's cwd at `target_dir` (a target_dir-relative
         // argv[0]) so saves land exactly where `zig build run` put them.
@@ -215,7 +167,7 @@ pub fn launch(
         // to `game` when that binary isn't on disk, so this works both
         // before and after the rename ships. Run it by a target_dir-
         // relative path so the game's cwd stays `target_dir` (saves land
-        // where `zig build run` put them). Mirrors the --docker path.
+        // where `zig build run` put them).
         // Probe with the platform executable suffix: on Windows the
         // assembler emits `<name>.exe`, so a suffix-less probe never
         // matches and would wrongly fall back to the legacy `game` name,
@@ -320,29 +272,6 @@ fn noteRunSharesStdout(reporter: ?*progress.Reporter) void {
     const r = reporter orelse return;
     if (r.mode != .json) return;
     std.debug.print("labelle: note: during `run`, game output shares stdout with NDJSON progress records\n", .{});
-}
-
-/// The `--target` of a `run --docker` whose launch is skipped: a
-/// cross-compiled binary cannot run on this host. Only the host launch
-/// branch launches a binary here: every provider target has a `replace
-/// run` hook (the install stage refuses it otherwise, `NoRunReplacement`),
-/// which stands in for the launch entirely, so it is never skipped. `null`
-/// when the launch happens. (A `--docker` run of a provider target is
-/// refused before this, RFC cli#466 D5; the last built-in deploy branch
-/// left with cli#471 I5.)
-fn crossTargetLaunchSkipped(in_docker: bool, docker_target: ?[]const u8, replaced: bool) ?[]const u8 {
-    if (!in_docker or replaced) return null;
-    return docker_target;
-}
-
-test "pipeline: a cross-target docker run is skipped before the run hooks" {
-    // The skipped shape: docker, a cross target, the host launch branch.
-    try std.testing.expectEqualStrings("aarch64-linux", crossTargetLaunchSkipped(true, "aarch64-linux", false).?);
-    // Each condition alone is not enough.
-    try std.testing.expect(crossTargetLaunchSkipped(false, "aarch64-linux", false) == null);
-    try std.testing.expect(crossTargetLaunchSkipped(true, null, false) == null);
-    // A replacement launches its own way, so a cross target is not skipped.
-    try std.testing.expect(crossTargetLaunchSkipped(true, "aarch64-linux", true) == null);
 }
 
 /// The `labelle run` options that reach the game as `LABELLE_*` variables on

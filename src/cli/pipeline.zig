@@ -1,7 +1,6 @@
 //! Command-execution pipeline for the labelle CLI (#311). Extracted from
 //! cli.zig `main` so the dispatcher stays small: this owns the
-//! generate -> build -> run flow and the docker
-//! branch. Behavior is identical to when this lived in `main`.
+//! generate -> build -> run flow. Behavior is identical to when this lived in `main`.
 //!
 //! Thin root: `run` walks the stages in order and owns every resource they
 //! borrow; each stage lives in `pipeline/`, one responsibility per file.
@@ -63,8 +62,7 @@ pub const ScreenshotProbeSpec = screenshot.ScreenshotProbeSpec;
 pub const CollectPrebuildIgnorePathsSpec = rebuild.CollectPrebuildIgnorePathsSpec;
 
 /// Run the project-scoped pipeline: read project.labelle, then
-/// generate -> build -> run (or the docker
-/// variant selected by `parsed_args`). Dispatch of the standalone
+/// generate -> build -> run. Dispatch of the standalone
 /// subcommands stays in cli.zig `main`; this is invoked only for the
 /// project commands (generate / build / run / bundle).
 /// Returns the process exit status the command earned: the game's own exit
@@ -72,8 +70,8 @@ pub const CollectPrebuildIgnorePathsSpec = rebuild.CollectPrebuildIgnorePathsSpe
 /// that completed. `main` returns it as the CLI's exit code, so automation
 /// can tell a crash from a clean run (cli#390).
 ///
-/// A build that stops the launch is always NONZERO: the build (docker /
-/// progress / captured) fails through `error.BuildFailed`, i.e. exit 1,
+/// A build that stops the launch is always NONZERO: the build (progress /
+/// captured) fails through `error.BuildFailed`, i.e. exit 1,
 /// because that error path is what runs this function's errdefers. The
 /// build's real code is in the `failed` progress record.
 /// A subcommand that completed is exit 0; its error propagates unchanged.
@@ -137,9 +135,6 @@ pub fn run(allocator: std.mem.Allocator, parsed_args: ParsedArgs) !u8 {
     // ── Target resolution, the NAME half (RFC #406 phase 3b) ──────────
     // (`args_resolve.resolve`; docs/provider-targets.md "Resolution")
     const hook_arena = arena.allocator();
-    // `--docker` builds the core target only (RFC cli#466 D5): refused for
-    // a provider target before anything is read, written or built.
-    if (args_resolve.dockerRefused(parsed_args.docker, requested_target)) return 1;
     const resolved = switch (try args_resolve.resolve(allocator, hook_arena, project_dir, command, parsed, requested_target)) {
         .proceed => |proceed| proceed,
         .exit => |code| return code,
@@ -290,13 +285,11 @@ pub fn run(allocator: std.mem.Allocator, parsed_args: ParsedArgs) !u8 {
     //
     // The shader-compiler override gate runs immediately BEFORE this install
     // (cli#387 gap 3): a typo'd `LABELLE_SHADERC` used to be reported only
-    // after the slow, network-bound fetch had finished. `--docker` selects the
-    // docker-aware variant, which validates identically and then says that the
-    // host path is not forwarded into the container.
+    // after the slow, network-bound fetch had finished.
     try install.gateThenInstall(
         allocator,
         project_dir,
-        if (parsed_args.docker) material_toolchain.preflightDocker else material_toolchain.preflight,
+        material_toolchain.preflight,
         install.AssemblerInstaller{ .bin = asm_bin },
     );
 
@@ -343,22 +336,6 @@ pub fn run(allocator: std.mem.Allocator, parsed_args: ParsedArgs) !u8 {
         parsed_args.optimize_override,
         optimize_mod.ownerDefault(providers, target.name),
     ).mode;
-
-    // A path that cannot carry a provider's environment contribution
-    // refuses here, before any hook, generation or build, rather than
-    // silently bypassing the provider (`install.providerBypass`).
-    const contributor = provider_hooks.planContributor(hook_plans.generate, hook_plans.build);
-    if (install.providerBypass(
-        command,
-        parsed_args.docker,
-        contributor != null,
-        hook_plans.build.replace != null,
-    )) |bypass| {
-        std.debug.print("labelle: hook '{s}' may contribute an environment for target '{s}'\n", .{ contributor.?.qualified, target.name });
-        std.debug.print("labelle: {s}\n", .{bypass.message()});
-        if (reporter) |r| r.finishFailed(1, "the build path cannot carry the provider's inputs");
-        return 1;
-    }
 
     // Everything a provider hook run needs. The host compiler is resolved by
     // the first hook that runs (never for an empty plan), and hooks report
@@ -429,11 +406,6 @@ pub fn run(allocator: std.mem.Allocator, parsed_args: ParsedArgs) !u8 {
 
     if (command == .generate) return 0;
 
-    // Warn if --target is used without --docker (it has no effect otherwise)
-    if (parsed_args.docker_target != null and !parsed_args.docker) {
-        std.debug.print("labelle: warning: --target has no effect without --docker\n", .{});
-    }
-
     // Build with the effective optimize mode computed above.
     const optimize_flag: ?[]const u8 = if (effective_optimize) |opt|
         try allocator.print("-Doptimize={s}", .{opt})
@@ -443,25 +415,21 @@ pub fn run(allocator: std.mem.Allocator, parsed_args: ParsedArgs) !u8 {
 
     // Resolve the managed Zig toolchain (labelle-cli#279): every `zig` spawn
     // uses this binary, never PATH. Downloads + verifies on a cache miss.
-    // Skipped for docker builds — the toolchain lives inside the container.
-    const managed_zig: ?[]u8 = if (parsed_args.docker) null else try runner.resolveZigExe(allocator, project_dir);
-    defer if (managed_zig) |z| allocator.free(z);
+    const managed_zig = try runner.resolveZigExe(allocator, project_dir);
+    defer allocator.free(managed_zig);
 
     // Build a base env for child `zig` that pins ZIG_*_CACHE_DIR into the
     // labelle cache tree (user-writable, never next to a read-only install).
     // A provider's toolchain reaches the compile through its hooks'
     // environment contributions (contract §2 `env_file`), merged on top of
     // this base by the build stage.
-    var zig_env_storage: ?std.process.Environ.Map = if (parsed_args.docker)
-        null
-    else
-        try runner.buildZigEnv(allocator, &.{});
-    defer if (zig_env_storage) |*m| m.deinit();
-    const zig_env_ptr: ?*const std.process.Environ.Map = if (zig_env_storage) |*m| m else null;
+    var zig_env_storage = try runner.buildZigEnv(allocator, &.{});
+    defer zig_env_storage.deinit();
+    const zig_env_ptr: ?*const std.process.Environ.Map = &zig_env_storage;
 
     var zig_args: std.ArrayList([]const u8) = .empty;
     defer zig_args.deinit(allocator);
-    try zig_args.append(allocator, managed_zig orelse "zig");
+    try zig_args.append(allocator, managed_zig);
     try zig_args.append(allocator, "build");
     if (optimize_flag) |flag| try zig_args.append(allocator, flag);
 

@@ -10,19 +10,6 @@ const std = @import("std");
 const builtin = @import("builtin");
 const config = @import("config.zig");
 
-/// Where the build that will consume the override actually runs.
-///
-/// `--docker` is NOT a second place to look for the compiler: the override is
-/// validated on the HOST (so a typo still fails here, naming the value,
-/// instead of deep inside the container) and then deliberately NOT forwarded
-/// into the container. A host `shaderc` is a host-OS/arch binary; bind-mounting
-/// it into the linux build image would swap an honest preflight failure for an
-/// `Exec format error` thousands of lines into `zig build`. The containerised
-/// build therefore compiles shaders with its own in-container pinned compiler,
-/// and `preflightWith` says so out loud rather than letting the user believe
-/// the override took effect.
-pub const BuildHost = enum { native, docker };
-
 /// How a Windows path's extension relates to spawning it as a PROCESS.
 pub const WindowsExecKind = enum {
     /// `CreateProcess` can launch this file directly.
@@ -196,16 +183,6 @@ pub fn validateOverride(path: []const u8) !void {
 /// build — the first rebuild that would consume the override is the one
 /// that validates it.
 pub fn preflight(a: std.mem.Allocator, project_dir: []const u8) !void {
-    return preflightHost(a, project_dir, .native);
-}
-
-/// The `--docker` cold path. Same gate, same diagnostics, plus the notice
-/// that the validated host path is not forwarded into the container.
-pub fn preflightDocker(a: std.mem.Allocator, project_dir: []const u8) !void {
-    return preflightHost(a, project_dir, .docker);
-}
-
-fn preflightHost(a: std.mem.Allocator, project_dir: []const u8, host: BuildHost) !void {
     const shaderc = config.globalEnviron().getAlloc(a, "LABELLE_SHADERC") catch |err| switch (err) {
         // No override configured: the generated graph builds the pinned
         // compiler itself. Any OTHER failure is real and must not be
@@ -214,14 +191,14 @@ fn preflightHost(a: std.mem.Allocator, project_dir: []const u8, host: BuildHost)
         else => return err,
     };
     defer a.free(shaderc);
-    try preflightWith(a, project_dir, shaderc, host);
+    try preflightWith(a, project_dir, shaderc);
 }
 
 /// The gate itself, with the override value supplied by the caller: a
 /// project WITHOUT `materials/` has nothing that will consume the override,
 /// so it passes; a project WITH one must carry a valid override or stop
 /// here, before generation. `null` (no override) always passes.
-pub fn preflightWith(a: std.mem.Allocator, project_dir: []const u8, override: ?[]const u8, host: BuildHost) !void {
+pub fn preflightWith(a: std.mem.Allocator, project_dir: []const u8, override: ?[]const u8) !void {
     const shaderc = override orelse return;
     const materials = try std.fs.path.join(a, &.{ project_dir, "materials" });
     defer a.free(materials);
@@ -231,11 +208,6 @@ pub fn preflightWith(a: std.mem.Allocator, project_dir: []const u8, override: ?[
     };
     dir.close(config.globalIo());
     try validateOverride(shaderc);
-    // Validation first, notice second: a `--docker` build with a bad value
-    // still fails HERE, naming the value, rather than inside the container.
-    if (host == .docker) {
-        std.debug.print("labelle: note: LABELLE_SHADERC '{s}' is a HOST path and is NOT forwarded into the --docker build; the container compiles shaders with its own pinned compiler. A host executable cannot run inside the linux build image, so mapping it in would fail at exec time. Drop --docker for the override to take effect.\n", .{shaderc});
-    }
 }
 
 test "shader tool override cannot depend on changed generated working directory" {
@@ -288,17 +260,17 @@ test "shader tool override gate is keyed on materials/ existing at call time, no
     const project = try tmp.dir.realPathFileAlloc(io, "project", a);
     defer a.free(project);
     // Cold start without materials/: an invalid override is NOT consulted.
-    try preflightWith(a, project, "shaderc", .native);
+    try preflightWith(a, project, "shaderc");
     // materials/ appears later (an edit, a prebuild hook): the SAME call
     // now rejects the same value. This is the property the watched
     // rebuild relies on when it re-invokes the preflight.
     try tmp.dir.createDirPath(io, "project/materials");
-    try std.testing.expectError(error.ShadercOverrideMustBeAbsolute, preflightWith(a, project, "shaderc", .native));
+    try std.testing.expectError(error.ShadercOverrideMustBeAbsolute, preflightWith(a, project, "shaderc"));
     // No override configured: never gated, materials/ or not.
-    try preflightWith(a, project, null, .native);
+    try preflightWith(a, project, null);
 }
 
-test "shader tool override gate applies to --docker builds, and to non-executable values, through the same preflightWith" {
+test "shader tool override gate rejects invalid and non-executable values through preflightWith" {
     if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const io = config.globalIo();
@@ -308,26 +280,20 @@ test "shader tool override gate applies to --docker builds, and to non-executabl
     const project = try tmp.dir.realPathFileAlloc(io, "project", a);
     defer a.free(project);
 
-    // Gap 1: a `--docker` build with an invalid override stops at the
-    // preflight, naming the value — it does not sail through to the
-    // container, where the override is not forwarded at all.
-    try std.testing.expectError(error.ShadercOverrideMustBeAbsolute, preflightWith(a, project, "shaderc", .docker));
-    try std.testing.expectError(error.ShadercOverrideUnavailable, preflightWith(a, project, "/nonexistent/labelle-shaderc-probe", .docker));
+    // An invalid override stops at the preflight, naming the value.
+    try std.testing.expectError(error.ShadercOverrideMustBeAbsolute, preflightWith(a, project, "shaderc"));
+    try std.testing.expectError(error.ShadercOverrideUnavailable, preflightWith(a, project, "/nonexistent/labelle-shaderc-probe"));
 
-    // Gap 2: a non-executable regular file is rejected on BOTH hosts — the
-    // check lives in the shared gate, so the cold, watched and docker paths
-    // cannot drift apart.
+    // A non-executable regular file is rejected too — the check lives in
+    // the shared gate, so the cold and watched paths cannot drift apart.
     (try tmp.dir.createFile(io, "shaderc", .{ .permissions = .fromMode(0o644) })).close(io);
     const shaderc = try tmp.dir.realPathFileAlloc(io, "shaderc", a);
     defer a.free(shaderc);
-    try std.testing.expectError(error.ShadercOverrideNotExecutable, preflightWith(a, project, shaderc, .native));
-    try std.testing.expectError(error.ShadercOverrideNotExecutable, preflightWith(a, project, shaderc, .docker));
+    try std.testing.expectError(error.ShadercOverrideNotExecutable, preflightWith(a, project, shaderc));
 
-    // Positive case: a genuinely executable compiler passes on both hosts,
-    // so none of the rejections above is vacuous.
+    // Positive case: a genuinely executable compiler passes, so none of the rejections above is vacuous.
     try std.Io.Dir.cwd().setFilePermissions(io, shaderc, .fromMode(0o755), .{});
-    try preflightWith(a, project, shaderc, .native);
-    try preflightWith(a, project, shaderc, .docker);
+    try preflightWith(a, project, shaderc);
 }
 
 test "a Windows batch wrapper is rejected, not accepted as directly spawnable — #389 review" {
@@ -398,7 +364,7 @@ test "an execute bit for OTHER does not make the file executable by its owner �
     try validateOverride(path);
 }
 
-test "the effective-permission check runs inside the shared preflightWith, so cold/--watch/--docker stay in lockstep" {
+test "the effective-permission check runs inside the shared preflightWith, so cold and --watch stay in lockstep" {
     if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     if (std.c.getuid() == 0) return error.SkipZigTest;
     const a = std.testing.allocator;
@@ -414,15 +380,13 @@ test "the effective-permission check runs inside the shared preflightWith, so co
     defer a.free(shaderc);
     try std.Io.Dir.cwd().setFilePermissions(io, shaderc, .fromMode(0o001), .{});
 
-    // Both hosts reject it — the check lives in `preflightWith`, which the
-    // cold pipeline, the `--watch` rebuild and `--docker` all route through.
-    try std.testing.expectError(error.ShadercOverrideNotExecutable, preflightWith(a, project, shaderc, .native));
-    try std.testing.expectError(error.ShadercOverrideNotExecutable, preflightWith(a, project, shaderc, .docker));
+    // Rejected — the check lives in `preflightWith`, which the cold
+    // pipeline and the `--watch` rebuild both route through.
+    try std.testing.expectError(error.ShadercOverrideNotExecutable, preflightWith(a, project, shaderc));
 
-    // Positive control on both, so neither rejection is vacuous.
+    // Positive control, so the rejection is not vacuous.
     try std.Io.Dir.cwd().setFilePermissions(io, shaderc, .fromMode(0o755), .{});
-    try preflightWith(a, project, shaderc, .native);
-    try preflightWith(a, project, shaderc, .docker);
+    try preflightWith(a, project, shaderc);
 }
 
 test "shader tool override doc quotes the Windows extension lists and the diagnostics verbatim — cli#389 follow-up" {
