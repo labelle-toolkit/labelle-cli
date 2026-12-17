@@ -195,11 +195,18 @@ pub fn unusedPins(a: std.mem.Allocator, pins: []const Pin, plugins: []const proj
     var unused: std.ArrayList(Pin) = .empty;
     for (pins) |p| {
         const used = for (plugins) |dep| {
-            if (std.mem.eql(u8, dep.name, p.package)) break !dep.isLocal();
+            if (std.mem.eql(u8, dep.name, p.package)) break !declaredLocal(dep);
         } else false;
         if (!used) try unused.append(a, p);
     }
     return unused.toOwnedSlice(a);
+}
+
+/// Local in project.labelle itself. A temporary `labelle install plugin <name>
+/// local:<path>` override (`cli_override_source`) does not count: the
+/// committed project still reads the pin once the override is removed.
+fn declaredLocal(dep: project.PluginDep) bool {
+    return std.mem.startsWith(u8, dep.repo, "local:") or std.mem.startsWith(u8, dep.repo, "@");
 }
 
 /// After `labelle install`: name each unused pin and how to drop it. Advisory
@@ -499,4 +506,17 @@ test "provider fetch: a pin is unused once the package is local or gone" {
     try std.testing.expectEqual(@as(usize, 2), unused.len);
     try std.testing.expectEqualStrings("localpkg", unused[0].package);
     try std.testing.expectEqualStrings("gone", unused[1].package);
+}
+
+test "provider fetch: a pin under a temporary local override is still used" {
+    const a = std.testing.allocator;
+    const pins = [_]Pin{
+        .{ .package = "remote", .repo = "o/remote", .version = "0.11.0", .commit = "c", .sha256 = "s" },
+    };
+    const plugins = [_]project.PluginDep{
+        .{ .name = "remote", .repo = "github.com/o/remote", .version = "0.11.0", .cli_override_source = "/tmp/checkout" },
+    };
+    const unused = try unusedPins(a, &pins, &plugins);
+    defer a.free(unused);
+    try std.testing.expectEqual(@as(usize, 0), unused.len);
 }
