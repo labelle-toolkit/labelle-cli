@@ -147,6 +147,24 @@ pub fn resolve(allocator: std.mem.Allocator, project_dir: []const u8, subcommand
     return .{ .path = path, .protocol = protocol };
 }
 
+/// Locate the assembler and read its protocol, printing nothing and
+/// requiring no minimum: for a caller that only adapts to what the binary
+/// speaks (`labelle astc` picking sibling names), where an "upgrade" error
+/// would be noise. Caller owns the returned `Assembler`.
+pub fn resolveQuiet(allocator: std.mem.Allocator, project_dir: []const u8) !Assembler {
+    const path = try assembler.resolveAssembler(allocator, project_dir) orelse
+        try assembler.resolveDefault(allocator);
+    errdefer allocator.free(path);
+    const res = std.process.run(allocator, config.globalIo(), .{
+        .argv = &.{ path, "--protocol-version" },
+    }) catch return error.AssemblerFailed;
+    defer allocator.free(res.stdout);
+    defer allocator.free(res.stderr);
+    const proto = std.fmt.parseInt(u32, std.mem.trim(u8, res.stdout, " \t\r\n"), 10) catch
+        return error.AssemblerFailed;
+    return .{ .path = path, .protocol = proto };
+}
+
 /// Verify the resolved binary speaks a protocol high enough for
 /// `subcommand`. `labelle-assembler --protocol-version` prints its integer
 /// protocol to stdout; fail fast and legibly here rather than letting an

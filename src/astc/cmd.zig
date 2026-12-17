@@ -2,7 +2,11 @@
 //! conversion (assembler#340 / epic labelle-gfx#269).
 //!
 //! Reads `project.labelle`, and for every **atlas** resource runs astcenc over
-//! its `.texture` PNG to produce a co-located `<name>.astc` (cached by mtime).
+//! its `.texture` PNG to produce a co-located sibling (cached by mtime and
+//! block): `<name>.<block>.astc`, one per block (cli#401), when the assembler
+//! looks for that name (protocol 8, labelle-assembler#988), else the legacy
+//! shared `<name>.astc`. The block rule mirrors the assembler's
+//! `src/astc_block.zig`; see `resourceOpts` and `capabilities.zig`.
 //! Resource-level + packer-agnostic: it doesn't care whether the atlas came
 //! from free-tex-packer (FP) or `labelle pack`.
 
@@ -24,7 +28,8 @@ const usage =
     \\Usage: labelle astc [dir] [--block <4x4|6x6|8x8|...>] [--quality <fastest|fast|medium|thorough>]
     \\
     \\Converts each atlas texture declared in project.labelle to a co-located
-    \\<name>.astc (GPU-native, zero runtime decode). Default block comes from backend metadata; quality fast.
+    \\<name>.<block>.astc (GPU-native, zero runtime decode; <name>.astc with an
+    \\assembler older than protocol 8). Default block comes from backend metadata; quality fast.
     \\
     \\An individual atlas can pin its own block in project.labelle
     \\(`.astc_block = .@"4x4"` on the resource); an explicit --block here
@@ -185,8 +190,12 @@ pub fn cmdAstc(gpa: std.mem.Allocator, cmd_args: []const []const u8) !void {
     // a package not installed yet, keeps the conservative default.
     var describe_arena: std.heap.ArenaAllocator = .init(allocator);
     defer describe_arena.deinit();
+    // Resolved once, quietly: `describe` (protocol 7) and the sibling names
+    // (protocol 8) both adapt to it, and a standalone `labelle astc` must
+    // not print an "upgrade the assembler" error for a feature it can skip.
+    const assembler_bin: ?assembler_proc.Assembler = assembler_proc.resolveQuiet(describe_arena.allocator(), dir) catch null;
     const described_dir: ?[]const u8 = if (package == null)
-        describedPackageDir(describe_arena.allocator(), dir, platform)
+        describedPackageDir(describe_arena.allocator(), assembler_bin, dir, platform)
     else
         null;
     const selection = if (described_dir) |root|
@@ -207,6 +216,22 @@ pub fn cmdAstc(gpa: std.mem.Allocator, cmd_args: []const []const u8) !void {
         }
     } else {
         opts.block = caps.defaultBlock();
+    }
+
+    // Per-block siblings (cli#401) only for an assembler that looks for
+    // them; an older one would miss them and silently ship the PNG.
+    opts.per_block_name = if (assembler_bin) |bin| bin.protocol >= convert.per_block_protocol else false;
+    // The assembler picks each atlas's block from its pin or the target's
+    // default; `--block` reaches it only as `generate --astc-block`, which
+    // `labelle build` does not pass. Say so instead of writing a file the
+    // build silently ignores. (The legacy name is no way out: the assembler
+    // prefers any existing `<name>.<block>.astc` over it.)
+    if (block_explicit and opts.per_block_name) {
+        std.debug.print(
+            "labelle astc: --block {s} writes <name>.{s}.astc, which the assembler only embeds for " ++
+                "`labelle-assembler generate --astc-block {s}`; `labelle build` uses each atlas's pin or the target default\n",
+            .{ opts.block.arg(), opts.block.arg(), opts.block.arg() },
+        );
     }
 
     var tally = Tally{};
@@ -247,12 +272,20 @@ pub fn cmdAstc(gpa: std.mem.Allocator, cmd_args: []const []const u8) !void {
     }
 
     // Two atlases may legitimately share one texture (different JSON views
-    // of the same sheet), but they cannot ask for different blocks: they
-    // compile to ONE `.astc`, so the second conversion overwrites the first
-    // and one resource silently ships at a block it did not ask for. Refuse
-    // instead of picking a winner.
+    // of the same sheet). With the legacy shared name they cannot ask for
+    // different blocks: they compile to ONE `.astc`, so the second
+    // conversion overwrites the first and one resource silently ships at a
+    // block it did not ask for. Refuse instead of picking a winner. With
+    // per-block names (cli#401) each block is its own file, so only two
+    // different sources writing one name still clash.
     if (try conflictingBlockPin(allocator, atlases.items)) |clash| {
-        if (clash.different_sources) {
+        if (clash.legacy_overlap) {
+            std.debug.print(
+                "labelle astc: '{s}' is atlas '{s}'s output, but also the old-style name of atlas '{s}', " ++
+                    "which this run cleans up — rename one of the two textures\n",
+                .{ clash.out, clash.first, clash.second },
+            );
+        } else if (clash.different_sources) {
             std.debug.print(
                 "labelle astc: atlases '{s}' and '{s}' use different source textures but both write '{s}' " ++
                     "— give each source a distinct output\n",
@@ -279,6 +312,7 @@ pub fn cmdAstc(gpa: std.mem.Allocator, cmd_args: []const []const u8) !void {
     // 8x8 file one target's build left for another target that can't load it.
     const astcenc = resolveAstcenc(allocator) catch |err| {
         for (atlases.items) |job| try discardIfNotCurrent(allocator, job);
+        for (atlases.items) |job| try discardOtherNaming(allocator, job);
         return err;
     };
     defer allocator.free(astcenc);
@@ -286,9 +320,37 @@ pub fn cmdAstc(gpa: std.mem.Allocator, cmd_args: []const []const u8) !void {
     for (atlases.items) |job| {
         try convertAtlas(allocator, astcenc, job.base_dir, job.texture, job.opts, &tally);
     }
+    // Migration: with per-block names, a legacy `<name>.astc` an earlier CLI
+    // wrote is a leftover at an unknown block. The assembler only falls back
+    // to it when the per-block file is missing (a failed encode), which is
+    // exactly when it must not be swapped in. A legacy run drops stale
+    // per-block files for the same reason (`discardOtherNaming`).
+    for (atlases.items) |job| try discardOtherNaming(allocator, job);
 
     std.debug.print("labelle astc: {d} converted, {d} up-to-date, {d} failed\n", .{ tally.converted, tally.cached, tally.failed });
     if (tally.failed > 0) return error.AstcConversionFailed;
+}
+
+/// The job's sibling under the OTHER naming, dropped so the assembler can
+/// never prefer it to this run's file:
+/// - per-block run: the legacy `<stem>.astc` (migration), always;
+/// - legacy run (protocol < 8, or the probe failed): `<stem>.<block>.astc`
+///   when it is not current. A protocol-8 assembler prefers it to the fresh
+///   `<stem>.astc`, so an old one would ship old art.
+fn discardOtherNaming(allocator: std.mem.Allocator, job: AtlasJob) error{StaleAstcSiblingUndeletable}!void {
+    if (job.opts.per_block_name) return discardLegacySibling(allocator, job);
+    var per_block = job;
+    per_block.opts.per_block_name = true;
+    return discardIfNotCurrent(allocator, per_block);
+}
+
+/// Delete the legacy shared `<stem>.astc` of a per-block job (migration).
+fn discardLegacySibling(allocator: std.mem.Allocator, job: AtlasJob) error{StaleAstcSiblingUndeletable}!void {
+    const src = std.fs.path.join(allocator, &.{ job.base_dir, job.texture }) catch return;
+    defer allocator.free(src);
+    const legacy = convert.outputPath(allocator, src) catch return;
+    defer allocator.free(legacy);
+    try discardSibling(legacy);
 }
 
 fn resolveAstcenc(allocator: std.mem.Allocator) ![]const u8 {
@@ -302,7 +364,7 @@ fn resolveAstcenc(allocator: std.mem.Allocator) ![]const u8 {
 fn discardIfNotCurrent(allocator: std.mem.Allocator, job: AtlasJob) error{StaleAstcSiblingUndeletable}!void {
     const src = std.fs.path.join(allocator, &.{ job.base_dir, job.texture }) catch return;
     defer allocator.free(src);
-    const out = convert.outputPath(allocator, src) catch return;
+    const out = convert.siblingPath(allocator, src, job.opts) catch return;
     defer allocator.free(out);
     if (!siblingIsCurrent(src, out, job.opts.block)) try discardSibling(out);
 }
@@ -360,7 +422,7 @@ fn convertAtlas(
         return;
     };
     defer allocator.free(src);
-    const out = convert.outputPath(allocator, src) catch {
+    const out = convert.siblingPath(allocator, src, opts) catch {
         tally.failed += 1;
         return;
     };
@@ -376,10 +438,21 @@ fn convertAtlas(
     }
     // From here the existing sibling (if any) is stale for this target: a
     // failed encode must not leave it behind for the assembler to swap in.
-    if (!encodeAtlas(allocator, astcenc, src, out, opts, tally)) try discardSibling(out);
+    if (!encodeAtlas(allocator, astcenc, src, out, opts, tally)) {
+        // Unless another run published a current sibling meanwhile (cli#401):
+        // that file is right for this target, keep it.
+        if (!siblingIsCurrent(src, out, opts.block)) try discardSibling(out);
+    }
 }
 
+var scratch_serial: std.atomic.Value(u64) = .init(0);
+
 /// Run astcenc for one atlas; true on success. Failures are tallied.
+///
+/// astcenc writes a unique scratch file that is then renamed over `out`
+/// (cli#401): two builds encoding the same sibling at once each write their
+/// own file, and a reader (the other build's assembler) only ever sees a
+/// complete `.astc`, never a half-written one.
 fn encodeAtlas(
     allocator: std.mem.Allocator,
     astcenc: []const u8,
@@ -388,7 +461,18 @@ fn encodeAtlas(
     opts: convert.Options,
     tally: *Tally,
 ) bool {
-    const args = convert.buildArgs(allocator, astcenc, src, out, opts) catch {
+    const io = config.globalIo();
+    var random_buf: [8]u8 = undefined;
+    io.random(&random_buf);
+    const unique = std.mem.readInt(u64, &random_buf, .little) ^ scratch_serial.fetchAdd(1, .monotonic);
+    const scratch = convert.scratchPath(allocator, out, unique) catch {
+        tally.failed += 1;
+        return false;
+    };
+    defer allocator.free(scratch);
+    // Gone after this call either way: renamed into place, or deleted.
+    defer std.Io.Dir.cwd().deleteFile(io, scratch) catch {};
+    const args = convert.buildArgs(allocator, astcenc, src, scratch, opts) catch {
         tally.failed += 1;
         return false;
     };
@@ -405,6 +489,11 @@ fn encodeAtlas(
         else => false,
     };
     if (ok) {
+        std.Io.Dir.cwd().rename(scratch, std.Io.Dir.cwd(), out, io) catch |err| {
+            std.debug.print("labelle astc: could not move the encoded {s} into place ({s})\n", .{ out, @errorName(err) });
+            tally.failed += 1;
+            return false;
+        };
         std.debug.print("  {s} -> {s} ({s})\n", .{ src, out, opts.block.arg() });
         tally.converted += 1;
     } else {
@@ -442,8 +531,9 @@ fn readDeclaredResources(
 /// The installed backend package directory `describe` reports for
 /// `target`, or null (older assembler, lookup or describe failure, package
 /// not installed). Quiet: the caller falls back to the conservative default.
-fn describedPackageDir(arena: std.mem.Allocator, project_dir: []const u8, target: []const u8) ?[]const u8 {
-    const bin = assembler_proc.resolve(arena, project_dir, "generate") catch return null;
+fn describedPackageDir(arena: std.mem.Allocator, assembler_bin: ?assembler_proc.Assembler, project_dir: []const u8, target: []const u8) ?[]const u8 {
+    const bin = assembler_bin orelse return null;
+    if (bin.protocol < assembler_proc.describe_protocol) return null;
     const d = assembler_describe.Describer.init(bin, project_dir).query(arena, target) orelse return null;
     return d.package_dir;
 }
@@ -483,6 +573,10 @@ const BlockClash = struct {
     first_block: convert.BlockSize,
     second_block: convert.BlockSize,
     different_sources: bool,
+    /// `out` is `first`'s output and `second`'s sibling under the other
+    /// naming, which `discardOtherNaming` deletes (`rooms.png` at 8x8 next
+    /// to a `rooms.8x8.png`, in either mode).
+    legacy_overlap: bool = false,
 };
 
 /// The first pair of atlases writing one `.astc` with disagreeing blocks,
@@ -532,7 +626,7 @@ fn conflictingBlockPinProbe(allocator: std.mem.Allocator, jobs: []const AtlasJob
         defer allocator.free(src);
         const resolved = try std.fs.path.resolve(allocator, &.{src});
         defer allocator.free(resolved);
-        const out = try convert.outputPath(allocator, resolved);
+        const out = try convert.siblingPath(allocator, resolved, job.opts);
         defer allocator.free(out);
 
         // Source identity is deliberately resolved independently of the
@@ -568,6 +662,31 @@ fn conflictingBlockPinProbe(allocator: std.mem.Allocator, jobs: []const AtlasJob
             .source = owned_source,
             .block = job.opts.block,
         });
+    }
+    // Each run deletes the job's sibling under the other naming
+    // (`discardOtherNaming`). That must never be another job's output.
+    for (jobs) |job| {
+        const src = try std.fs.path.join(allocator, &.{ job.base_dir, job.texture });
+        defer allocator.free(src);
+        const resolved = try std.fs.path.resolve(allocator, &.{src});
+        defer allocator.free(resolved);
+        var other = job.opts;
+        other.per_block_name = !job.opts.per_block_name;
+        const other_out = try convert.siblingPath(allocator, resolved, other);
+        defer allocator.free(other_out);
+        const key = try outputCollisionKey(allocator, io, other_out, probe, &case_policy);
+        defer allocator.free(key);
+        if (seen.get(key)) |existing| {
+            return .{
+                .out = try allocator.dupe(u8, other_out),
+                .first = existing.name,
+                .second = job.name,
+                .first_block = existing.block,
+                .second_block = job.opts.block,
+                .different_sources = true,
+                .legacy_overlap = true,
+            };
+        }
     }
     return null;
 }
@@ -1616,6 +1735,236 @@ test "an undeletable stale sibling is a fatal error, not a silent PNG fallback" 
     // Same when astcenc can't be resolved at all.
     const job: AtlasJob = .{ .name = "rooms", .base_dir = base, .texture = "assets/rooms.png", .opts = .{ .block = .@"4x4" } };
     try std.testing.expectError(error.StaleAstcSiblingUndeletable, discardIfNotCurrent(a, job));
+}
+
+/// Stage `assets/rooms.png` plus one per-block sibling per entry of `blocks`
+/// (`rooms.<block>.astc`, written after the PNG so the mtime says current).
+fn stagePerBlockSiblings(tmp: *std.testing.TmpDir, buf: []u8, blocks: []const convert.BlockSize) ![]const u8 {
+    const io = config.globalIo();
+    try tmp.dir.createDirPath(io, "assets");
+    try tmp.dir.writeFile(io, .{ .sub_path = "assets/rooms.png", .data = "png" });
+    for (blocks) |block| {
+        var name_buf: [64]u8 = undefined;
+        const name = try std.fmt.bufPrint(&name_buf, "assets/rooms.{s}.astc", .{block.arg()});
+        const header = fakeAstcHeader(block);
+        try tmp.dir.writeFile(io, .{ .sub_path = name, .data = &header });
+    }
+    return buf[0..try tmp.dir.realPath(io, buf)];
+}
+
+test "per-block siblings: two targets back to back re-encode nothing (cli#401)" {
+    const a = std.testing.allocator;
+    const io = config.globalIo();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    // What an 8x8 build and then a 4x4 build for another target left behind.
+    const base = try stagePerBlockSiblings(&tmp, &buf, &.{ .@"8x8", .@"4x4" });
+
+    // A broken encoder proves nothing is encoded: each target finds its own
+    // file current, whatever ran last.
+    var tally = Tally{};
+    for ([_]convert.BlockSize{ .@"8x8", .@"4x4", .@"8x8", .@"4x4" }) |block| {
+        try convertAtlas(a, "/nonexistent/labelle-test/astcenc", base, "assets/rooms.png", .{ .block = block, .per_block_name = true }, &tally);
+    }
+    try std.testing.expectEqual(@as(usize, 4), tally.cached);
+    try std.testing.expectEqual(@as(usize, 0), tally.failed);
+    _ = try tmp.dir.statFile(io, "assets/rooms.8x8.astc", .{});
+    _ = try tmp.dir.statFile(io, "assets/rooms.4x4.astc", .{});
+}
+
+test "per-block siblings: a failed encode never touches another target's file (cli#401)" {
+    const a = std.testing.allocator;
+    const io = config.globalIo();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const base = try stagePerBlockSiblings(&tmp, &buf, &.{.@"8x8"});
+
+    // A 4x4 target whose encode fails: no 4x4 file (the assembler keeps the
+    // PNG), and the 8x8 target's file is still there for that target.
+    var tally = Tally{};
+    try convertAtlas(a, "/nonexistent/labelle-test/astcenc", base, "assets/rooms.png", .{ .block = .@"4x4", .per_block_name = true }, &tally);
+    try std.testing.expectEqual(@as(usize, 1), tally.failed);
+    try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(io, "assets/rooms.4x4.astc", .{}));
+    _ = try tmp.dir.statFile(io, "assets/rooms.8x8.astc", .{});
+}
+
+test "per-block siblings: the legacy shared .astc is removed (migration, cli#401)" {
+    const a = std.testing.allocator;
+    const io = config.globalIo();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const base = try stageSibling(&tmp, &buf, .@"8x8");
+    const job: AtlasJob = .{ .name = "rooms", .base_dir = base, .texture = "assets/rooms.png", .opts = .{ .block = .@"4x4", .per_block_name = true } };
+    try discardLegacySibling(a, job);
+    try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(io, "assets/rooms.astc", .{}));
+    // Nothing there is fine too.
+    try discardLegacySibling(a, job);
+}
+
+test "per-block siblings: one texture at two blocks is two files, not a clash (cli#401)" {
+    const a = std.testing.allocator;
+    const io = config.globalIo();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "assets");
+    try tmp.dir.writeFile(io, .{ .sub_path = "assets/shared.png", .data = "x" });
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const base = buf[0..try tmp.dir.realPath(io, &buf)];
+
+    var jobs = [_]AtlasJob{
+        .{ .name = "ui", .base_dir = base, .texture = "assets/shared.png", .opts = .{ .block = .@"4x4", .per_block_name = true } },
+        .{ .name = "world", .base_dir = base, .texture = "assets/shared.png", .opts = .{ .block = .@"8x8", .per_block_name = true } },
+    };
+    try std.testing.expect((try conflictingBlockPin(a, &jobs)) == null);
+
+    // With the legacy shared name the same pair still clashes.
+    jobs[0].opts.per_block_name = false;
+    jobs[1].opts.per_block_name = false;
+    const clash = (try conflictingBlockPin(a, &jobs)).?;
+    defer a.free(clash.out);
+    try std.testing.expect(!clash.different_sources);
+}
+
+test "per-block siblings: a legacy name that is another atlas's per-block output is refused (cli#401)" {
+    const a = std.testing.allocator;
+    const io = config.globalIo();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "assets");
+    try tmp.dir.writeFile(io, .{ .sub_path = "assets/rooms.png", .data = "a" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "assets/rooms.8x8.png", .data = "b" });
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const base = buf[0..try tmp.dir.realPath(io, &buf)];
+
+    // `rooms.png` at 8x8 writes `rooms.8x8.astc`, which is also the legacy
+    // name of `rooms.8x8.png`: its migration would delete the fresh file.
+    const jobs = [_]AtlasJob{
+        .{ .name = "rooms", .base_dir = base, .texture = "assets/rooms.png", .opts = .{ .block = .@"8x8", .per_block_name = true } },
+        .{ .name = "rooms_big", .base_dir = base, .texture = "assets/rooms.8x8.png", .opts = .{ .block = .@"4x4", .per_block_name = true } },
+    };
+    const clash = (try conflictingBlockPin(a, &jobs)).?;
+    defer a.free(clash.out);
+    try std.testing.expect(clash.legacy_overlap);
+    try std.testing.expectEqualStrings("rooms", clash.first);
+    try std.testing.expectEqualStrings("rooms_big", clash.second);
+    try std.testing.expect(std.mem.endsWith(u8, clash.out, "rooms.8x8.astc"));
+
+    // Same order reversed, and a block that doesn't collide is fine.
+    const reversed = [_]AtlasJob{ jobs[1], jobs[0] };
+    const clash2 = (try conflictingBlockPin(a, &reversed)).?;
+    defer a.free(clash2.out);
+    try std.testing.expect(clash2.legacy_overlap);
+    var fine = jobs;
+    fine[0].opts.block = .@"4x4";
+    try std.testing.expect((try conflictingBlockPin(a, &fine)) == null);
+}
+
+/// A stand-in astcenc (POSIX): writes `body` to its output argument
+/// (`$3`: colorspace, src, out, block, quality) and exits with `code`.
+fn stageFakeEncoder(tmp: *std.testing.TmpDir, base: []const u8, body: []const u8, code: u8, buf: []u8) ![]const u8 {
+    const io = config.globalIo();
+    var script_buf: [256]u8 = undefined;
+    const script = try std.fmt.bufPrint(&script_buf, "#!/bin/sh\nprintf '{s}' > \"$3\"\nexit {d}\n", .{ body, code });
+    try tmp.dir.writeFile(io, .{ .sub_path = "astcenc-fake", .data = script });
+    try tmp.dir.setFilePermissions(io, "astcenc-fake", .fromMode(0o755), .{});
+    return std.fmt.bufPrint(buf, "{s}/astcenc-fake", .{base});
+}
+
+fn expectNoScratch(tmp: *std.testing.TmpDir) !void {
+    const io = config.globalIo();
+    var dir = try tmp.dir.openDir(io, "assets", .{ .iterate = true });
+    defer dir.close(io);
+    var it = dir.iterate();
+    while (try it.next(io)) |entry| try std.testing.expect(std.mem.indexOf(u8, entry.name, ".tmp-") == null);
+}
+
+test "per-block siblings: a successful encode is renamed from its scratch file (cli#401)" {
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
+    const a = std.testing.allocator;
+    const io = config.globalIo();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const base = try stagePerBlockSiblings(&tmp, &buf, &.{});
+    var enc_buf: [std.fs.max_path_bytes]u8 = undefined;
+    const encoder = try stageFakeEncoder(&tmp, base, "encoded", 0, &enc_buf);
+
+    var tally = Tally{};
+    try convertAtlas(a, encoder, base, "assets/rooms.png", .{ .block = .@"4x4", .per_block_name = true }, &tally);
+    try std.testing.expectEqual(@as(usize, 1), tally.converted);
+    var out_buf: [16]u8 = undefined;
+    try std.testing.expectEqualStrings("encoded", try tmp.dir.readFile(io, "assets/rooms.4x4.astc", &out_buf));
+    try expectNoScratch(&tmp);
+}
+
+test "per-block siblings: a failed encode leaves neither its partial file nor the sibling (cli#401)" {
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
+    const a = std.testing.allocator;
+    const io = config.globalIo();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    // A stale 8x8 sibling for a 4x4 target: the encode must replace it or
+    // remove it, never leave it.
+    const base = try stagePerBlockSiblings(&tmp, &buf, &.{});
+    const stale = fakeAstcHeader(.@"8x8");
+    try tmp.dir.writeFile(io, .{ .sub_path = "assets/rooms.4x4.astc", .data = &stale });
+    var enc_buf: [std.fs.max_path_bytes]u8 = undefined;
+    // Writes half a file, then fails.
+    const encoder = try stageFakeEncoder(&tmp, base, "parti", 1, &enc_buf);
+
+    var tally = Tally{};
+    try convertAtlas(a, encoder, base, "assets/rooms.png", .{ .block = .@"4x4", .per_block_name = true }, &tally);
+    try std.testing.expectEqual(@as(usize, 1), tally.failed);
+    try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(io, "assets/rooms.4x4.astc", .{}));
+    try expectNoScratch(&tmp);
+}
+
+test "legacy siblings: the same name clash is refused in legacy mode too (cli#401)" {
+    const a = std.testing.allocator;
+    const io = config.globalIo();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "assets");
+    try tmp.dir.writeFile(io, .{ .sub_path = "assets/rooms.png", .data = "a" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "assets/rooms.8x8.png", .data = "b" });
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const base = buf[0..try tmp.dir.realPath(io, &buf)];
+
+    // Legacy run: `rooms.8x8.png` writes `rooms.8x8.astc`, the per-block
+    // name the `rooms.png` job drops when it is not current.
+    const jobs = [_]AtlasJob{
+        .{ .name = "rooms_big", .base_dir = base, .texture = "assets/rooms.8x8.png", .opts = .{ .block = .@"4x4" } },
+        .{ .name = "rooms", .base_dir = base, .texture = "assets/rooms.png", .opts = .{ .block = .@"8x8" } },
+    };
+    const clash = (try conflictingBlockPin(a, &jobs)).?;
+    defer a.free(clash.out);
+    try std.testing.expect(clash.legacy_overlap);
+    try std.testing.expectEqualStrings("rooms_big", clash.first);
+    try std.testing.expectEqualStrings("rooms", clash.second);
+}
+
+test "legacy siblings: a legacy run drops a stale per-block sibling, keeps a current one (cli#401)" {
+    const a = std.testing.allocator;
+    const io = config.globalIo();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    // `rooms.8x8.astc` at 8x8, written after the PNG: current for 8x8.
+    const base = try stagePerBlockSiblings(&tmp, &buf, &.{.@"8x8"});
+    const job: AtlasJob = .{ .name = "rooms", .base_dir = base, .texture = "assets/rooms.png", .opts = .{ .block = .@"8x8" } };
+    try discardOtherNaming(a, job);
+    _ = try tmp.dir.statFile(io, "assets/rooms.8x8.astc", .{});
+
+    // A stale one (here: the wrong block inside) would be preferred by a
+    // protocol-8 assembler over the fresh `rooms.astc`: dropped.
+    const wrong = fakeAstcHeader(.@"4x4");
+    try tmp.dir.writeFile(io, .{ .sub_path = "assets/rooms.8x8.astc", .data = &wrong });
+    try discardOtherNaming(a, job);
+    try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(io, "assets/rooms.8x8.astc", .{}));
 }
 
 const test_narrow_caps: convert.BackendCaps = .{};
