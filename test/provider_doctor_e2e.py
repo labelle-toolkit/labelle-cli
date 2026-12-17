@@ -58,14 +58,14 @@ with tempfile.TemporaryDirectory(prefix="labelle-provider-doctor-") as temp:
         deps.append(f'.{{ .name = "{package}", .repo = "local:../{package}", .version = "1.0.0" }}')
     project = base / "project"
     project.mkdir()
-    # `.backend = .wgpu`, `.gamepad = .none`: the core checks need no system
+    # `.backend = .wgpu`: the core checks need no system
     # library here. Backend interpretation belongs to the assembler, which
     # this provider-only fixture deliberately does not install. The explicit
     # project-root report below proves which project the core half read.
     def write_project(extra_deps=(), extra=""):
         all_deps = ", ".join([*deps, *extra_deps])
         (project / "project.labelle").write_text(
-            f'.{{ .name = "game", .zig_version = "{version}", .backend = .wgpu, .gamepad = .none, .plugins = .{{ {all_deps} }}{extra} }}'
+            f'.{{ .name = "game", .zig_version = "{version}", .backend = .wgpu, .plugins = .{{ {all_deps} }}{extra} }}'
         )
         (project / "labelle.lock").write_text(f".{{ .plugins = .{{ {all_deps} }} }}")
 

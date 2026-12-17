@@ -192,7 +192,7 @@ pub const BackendShorthandSpec = struct {
         for ([_][]const u8{
             ".{ .name = \"demo\" }",
             ".{ .name = \"demo\", .backend = .null }",
-            ".{ .name = \"demo\", .backend = .some_future_tag, .gamepad = .none }",
+            ".{ .name = \"demo\", .backend = .some_future_tag, .retired_key = .none }",
         }) |data| {
             try tmp.dir.writeFile(globalIo(), .{ .sub_path = "project.labelle", .data = data });
             const cfg = try readProjectConfigQuiet(alloc, dir);

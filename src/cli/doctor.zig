@@ -204,16 +204,15 @@ pub fn cmdDoctor(allocator: std.mem.Allocator, cmd_args: []const []const u8) !vo
         "unknown (`labelle-assembler describe` gave no answer)"
     else
         "unknown (no project.labelle)";
-    const gamepad_label = if (!cfg.found) "n/a" else if (cfg.gamepad_off) "off" else "on";
     std.debug.print(
         \\
         \\labelle doctor
         \\==============
         \\  project: {s}
-        \\  backend: {s}   gamepad: {s}
+        \\  backend: {s}
         \\
         \\
-    , .{ scope.dir, backend_label, gamepad_label });
+    , .{ scope.dir, backend_label });
 
     var failures: u32 = 0;
     var warnings: u32 = 0;
@@ -319,7 +318,6 @@ fn resolveScope(arena: std.mem.Allocator, start: []const u8) Scope {
 const Cfg = struct {
     /// A `project.labelle` was read.
     found: bool = false,
-    gamepad_off: bool = false,
 };
 
 /// The backend package's name for the core target, from `labelle-assembler
@@ -331,23 +329,13 @@ fn describeBackend(arena: std.mem.Allocator, project_dir: []const u8) ?[]const u
     return d.backend.name;
 }
 
-/// The gamepad opt-out, for the report header, from
-/// `project.labelle`. Parsed when it parses; otherwise read out of the text
-/// (doctor is best-effort and still reports on a config the build would
-/// reject).
+/// Whether `project.labelle` can be read, for the report header. Doctor
+/// is best-effort: a config the build would reject still counts as found.
 fn readProjectConfig(arena: std.mem.Allocator, project_dir: []const u8) Cfg {
     const io = config.globalIo();
     const path = std.fs.path.join(arena, &.{ project_dir, "project.labelle" }) catch return .{};
-    const content = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(1 << 20)) catch return .{};
-
-    if (config.readProjectConfigQuiet(arena, project_dir)) |parsed| {
-        return .{ .found = true, .gamepad_off = parsed.gamepad == .none };
-    } else |_| {}
-    return .{
-        .found = true,
-        .gamepad_off = std.mem.indexOf(u8, content, ".gamepad = .none") != null or
-            std.mem.indexOf(u8, content, ".gamepad=.none") != null,
-    };
+    _ = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(1 << 20)) catch return .{};
+    return .{ .found = true };
 }
 
 // ── Individual checks ───────────────────────────────────────────────────
@@ -509,7 +497,7 @@ test "doctor: run from a project subdirectory, both halves use the project root"
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     try tmp.dir.createDirPath(io, "game/src/deep");
-    try tmp.dir.writeFile(io, .{ .sub_path = "game/project.labelle", .data = ".{ .name = \"x\", .gamepad = .none, .zig_version = \"0.16.0\" }" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "game/project.labelle", .data = ".{ .name = \"x\", .zig_version = \"0.16.0\" }" });
     const root = try tmp.dir.realPathFileAlloc(io, "game", a);
     const nested = try std.fs.path.join(a, &.{ ".zig-cache", "tmp", &tmp.sub_path, "game", "src", "deep" });
     const scope = resolveScope(a, nested);
@@ -519,7 +507,6 @@ test "doctor: run from a project subdirectory, both halves use the project root"
     // ... so they see the project's own settings.
     const cfg = readProjectConfig(a, scope.dir);
     try std.testing.expect(cfg.found);
-    try std.testing.expect(cfg.gamepad_off);
     // The Zig version comes from the project's own pin, not the default.
     const zig = try zig_toolchain.resolveRequiredVersion(a, scope.dir);
     try std.testing.expectEqual(.project_pin, zig.source);

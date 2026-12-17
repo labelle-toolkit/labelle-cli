@@ -305,9 +305,6 @@ pub const ResolvedGui = struct {
     bridge_artifact: []const u8 = "",
 };
 
-/// Gamepad opt-out, mirroring assembler `src/config.zig` (gamepad: .auto | .none).
-pub const GamepadMode = enum { auto, none };
-
 pub const ProjectConfig = struct {
     name: []const u8,
     description: []const u8 = "",
@@ -325,11 +322,6 @@ pub const ProjectConfig = struct {
     /// `config.readProjectConfig` fills it in after the tolerant parse.
     declared_target: []const u8 = default_target,
     ecs: EcsChoice = .mock,
-    /// Gamepad input mode (assembler#274 opt-out flag): `.auto` (default)
-    /// pulls the shared gamepad source into the desktop builds of the
-    /// backends that use it; `.none` disables it (and drops its link
-    /// dependency).
-    gamepad: GamepadMode = .auto,
     /// GUI plugin reference — parsed from project.labelle.
     gui: ?GuiPlugin = null,
     layers: []const LayerDef = &.{
@@ -535,6 +527,19 @@ test "a target block the CLI does not model still parses (the assembler owns its
     ;
     const cfg = try @import("util.zig").parseZon(ProjectConfig, arena.allocator(), src, .{ .ignore_unknown_fields = true });
     try std.testing.expectEqualStrings("legacy", cfg.name);
+}
+
+test "a leftover .gamepad key still parses in the CLI; the assembler names it (cli#573)" {
+    // `.gamepad` / `.gamepad_hidapi` left labelle (labelle-assembler#954):
+    // the assembler refuses them with the "declare the labelle-gamepad
+    // plugin" hint. The CLI's lenient read must not pre-empt that with a
+    // bare parse error of its own.
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const src: [:0]const u8 = ".{ .name = \"pad\", .gamepad = .none, .gamepad_hidapi = true }";
+    const cfg = try @import("util.zig").parseZon(ProjectConfig, arena.allocator(), src, .{ .ignore_unknown_fields = true });
+    try std.testing.expectEqualStrings("pad", cfg.name);
+    try std.testing.expect(!@hasField(ProjectConfig, "gamepad"));
 }
 
 test "project.labelle .build_number parses; absent means null (cli#547)" {

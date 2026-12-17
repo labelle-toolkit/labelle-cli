@@ -15,7 +15,11 @@ hard-code now comes from two places:
   from labelle-ios, which was withdrawn later ([step 2](#2-ios-no-provider)).
 
 A `desktop` project on bgfx with `.gamepad = .none`, pinned
-to assembler 0.118.0 or newer, needs no edit. (raylib was also listed here; the
+to assembler 0.118.0 through 0.143.x, needs no edit. From assembler 0.144.0
+the key is gone (labelle-assembler#954): delete `.gamepad` when you move to
+it, and declare the
+[labelle-gamepad](https://github.com/labelle-toolkit/labelle-gamepad) plugin
+if you want a gamepad. (raylib was also listed here; the
 raylib backend was removed later, [Epic
 labelle-assembler#913](https://github.com/labelle-toolkit/labelle-assembler/issues/913).)
 
@@ -85,7 +89,13 @@ copies `SDL2.dll` beside the game. Any of these replaces it:
 
   `labelle sdl2 doctor` checks the install; `labelle sdl2 install` fetches it.
 - Point `LABELLE_SDL2_LIB` at your own SDL2 MinGW `lib` directory.
-- Turn the gamepad off with `.gamepad = .none`, if you don't use one.
+- On an assembler before 0.144.0, turn the gamepad off with
+  `.gamepad = .none`, if you don't use one. Keep the key there: an omitted
+  `.gamepad` means `.auto`, which links SDL2 on desktop. Assembler 0.144.0
+  removed `.gamepad` (labelle-assembler#954) and gamepad support moved to the
+  [labelle-gamepad](https://github.com/labelle-toolkit/labelle-gamepad)
+  plugin: once you pin 0.144.0 or newer, delete the key and declare the
+  plugin if you want a gamepad.
 
 Without any of them, a Windows build that needs SDL2 stops with one line:
 `SDL2 not found: set LABELLE_SDL2_LIB or use .gamepad = .none`.

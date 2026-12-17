@@ -108,8 +108,8 @@ provider must treat its context as read-only. Its exit status is preserved.
 
 `labelle doctor [dir]` resolves the project root once, the way provider
 commands do: the nearest `project.labelle` at or above `dir` (default: the
-current directory). The core checks (backend, gamepad, Zig and emsdk
-versions) and the provider doctors both read that root, so running it from a
+current directory). The core checks (the managed Zig and Python; the backend
+is shown, not checked) and the provider doctors both read that root, so running it from a
 project's subdirectory checks that project in full. It runs the core checks
 first, as before. Then, inside a project, it runs the `doctor`
 command of every pinned provider whose manifest declares a command named
