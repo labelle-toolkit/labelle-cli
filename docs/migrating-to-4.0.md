@@ -86,6 +86,10 @@ copies `SDL2.dll` beside the game. Any of these replaces it:
   `labelle sdl2 doctor` checks the install; `labelle sdl2 install` fetches it.
 - Point `LABELLE_SDL2_LIB` at your own SDL2 MinGW `lib` directory.
 - Turn the gamepad off with `.gamepad = .none`, if you don't use one.
+  (Later, gamepad support moved to the
+  [labelle-gamepad](https://github.com/labelle-toolkit/labelle-gamepad)
+  plugin and `.gamepad` was removed, labelle-assembler#954: delete the key
+  and declare the plugin if you want a gamepad.)
 
 Without any of them, a Windows build that needs SDL2 stops with one line:
 `SDL2 not found: set LABELLE_SDL2_LIB or use .gamepad = .none`.
