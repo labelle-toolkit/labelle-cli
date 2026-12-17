@@ -4,6 +4,7 @@ const assembler_proc = @import("assembler_proc.zig");
 const zig_toolchain = @import("zig_toolchain.zig");
 const python_provision = @import("python_provision.zig");
 const provider_github = @import("provider_github.zig");
+const config = @import("config.zig");
 
 /// Fetch and cache packages without modifying any project.
 ///
@@ -84,5 +85,10 @@ pub fn cmdInstall(allocator: std.mem.Allocator, cmd_args: []const []const u8) !v
         var arena = std.heap.ArenaAllocator.init(allocator);
         defer arena.deinit();
         _ = try provider_github.fetchCommand(arena.allocator(), ".", false, false);
+        // A pin the project no longer reads (provider removed, or overridden
+        // by a local path) is fetched above but unused: say so (cli#600).
+        if (config.readProjectConfigQuiet(arena.allocator(), ".")) |cfg| {
+            provider_github.reportUnusedPins(arena.allocator(), ".", cfg.plugins) catch {};
+        } else |_| {}
     }
 }

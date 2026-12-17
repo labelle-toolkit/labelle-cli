@@ -42,6 +42,7 @@ pub const checkPreview = preview.checkPreview;
 pub const resolve = resolve_mod.resolve;
 pub const fetch = fetch_mod.fetch;
 pub const fetchCommand = fetch_mod.fetchCommand;
+pub const reportUnusedPins = fetch_mod.reportUnusedPins;
 pub const default_downloader = fetch_mod.default_downloader;
 pub const projectRepo = pin.projectRepo;
 pub const testProviderArchive = test_fixtures.testProviderArchive;
