@@ -3,12 +3,13 @@
     // packages version on INDEPENDENT minor trains (the assembler unifies them
     // onto the project's core at build time), so these minors differ by design.
     // Bump to the latest releases as they're cut + CI-verified together.
-    // Zig 0.17.1 lines: core 3, engine 5-6, gfx 3; the Zig 0.16 lines were
+    // Zig 0.17.1 lines: core 3-4, engine 5-7, gfx 3; the Zig 0.16 lines were
     // core 2.x, engine 2.x-4.x and gfx 2.x. This set matches the scaffold
-    // defaults of assembler 0.144.0 (DEFAULT_ASSEMBLER_VERSION): its default
-    // backend floors core >= 3.2.0.
-    .core = "3.2.0",
-    .engine = "6.2.2",
+    // defaults of assembler 0.147.0 (DEFAULT_ASSEMBLER_VERSION): core 4 and
+    // engine 7 drop the gamepad contract (labelle-gamepad#1), and the
+    // assembler floors the backend against core 4.
+    .core = "4.0.0",
+    .engine = "7.0.0",
     .gfx = "3.0.0",
     // No backend package pin (RFC cli#471 D4): `upgrade all` delegates the
     // backend bump to `labelle-assembler upgrade backend`, which pairs it
