@@ -198,10 +198,13 @@ pub fn cmdAstc(gpa: std.mem.Allocator, cmd_args: []const []const u8) !void {
         describedPackageDir(describe_arena.allocator(), assembler_bin, dir, platform)
     else
         null;
+    // Read the manifests the assembler reads (cli#592): it must look up the
+    // block this run encodes.
+    const manifests = capabilities.Manifests.forProtocol(if (assembler_bin) |bin| bin.protocol else null);
     const selection = if (described_dir) |root|
-        try capabilities.resolveAt(allocator, "the project's backend", root, platform)
+        try capabilities.resolveAt(allocator, "the project's backend", root, platform, manifests)
     else
-        try capabilities.resolve(allocator, dir, package, platform);
+        try capabilities.resolve(allocator, dir, package, platform, manifests);
     const caps = selection.caps;
     std.debug.print("labelle astc: {s} capabilities for {s}, default {s}\n", .{
         @tagName(selection.source), platform, caps.defaultBlock().arg(),
