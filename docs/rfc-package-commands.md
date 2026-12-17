@@ -186,7 +186,7 @@ Steam's first version needs no storage code at all. Steam Auto-Cloud syncs the g
    - then `labelle-web` takes the `emsdk_*` files, `serve.zig`, the HTML/loading shell (#401/#402), compression and size stamping, and the IndexedDB backend;
    - emscripten linking stays with the backend packages.
 5. **Backend identities** ([#432](https://github.com/labelle-toolkit/labelle-cli/issues/432), blocked on assembler #378): replace the fixed backend enum and the backend-name branches in the pipeline and compatibility checks with resolved manifest identities and capabilities. Keep individual legacy sites on the migration allowlist until they are replaced.
-6. **iOS** (`ios.zig`) moves the same way, and `sdl_provision.zig` moves to the SDL backend package. `docker.zig` is to be decided.
+6. **iOS** (`ios.zig`) moves the same way, and `sdl_provision.zig` moves to the SDL backend package.
 7. **Steam:** the first store package, confirming the contract generalises. It hooks into desktop `bundle` and provides `labelle steam upload` and `labelle steam doctor`.
 
 The guard's allowlist shrinks at every step, and after platform and backend-identity migration only host OS names remain. Existing web projects explicitly add `labelle-web`. `--platform=wasm` itself is unchanged, since the provider declares the `wasm` target; only the legacy `labelle wasm …` subcommands migrate to the provider's namespaced commands. Do not retain legacy aliases. Publish migration instructions with the breaking release; old configurations are unsupported until migrated.

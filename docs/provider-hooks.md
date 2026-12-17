@@ -408,13 +408,6 @@ rebuild first — before its prebuild steps — re-reads `project.labelle` and
   into the watched tree (hooks declare no outputs) costs one follow-up
   rebuild per edit, after which the watcher takes the tree as built — it
   does not rebuild in a loop.
-- A `--docker` run whose binary was cross-compiled skips the launch and
-  every `run` hook with it — decided before the `before run` hooks, so none
-  of them prepares (or fails) a launch that never happens. `--docker` builds
-  the core `desktop` target only: a provider target is refused by name
-  before anything runs (CLI 3.0, [migrating](migrating-to-3.0.md)), since
-  its hooks, their environment contributions and its toolchain live on the
-  host.
 
 ## Watch sessions (`labelle run --watch`)
 

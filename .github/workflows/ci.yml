@@ -31,7 +31,7 @@ jobs:
       - name: Build CLI
         run: zig build
 
-      # Unit tests only. The e2e suite (test/*_e2e.py, docker, versions,
+      # Unit tests only. The e2e suite (test/*_e2e.py, versions,
       # progress feed) runs after merge to main in e2e.yml.
       - name: CLI tests
         run: zig build test
