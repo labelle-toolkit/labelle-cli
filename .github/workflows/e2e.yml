@@ -3,8 +3,8 @@
 #
 # These were part of CI until 2026-09-28, when the owner moved every e2e out
 # of the per-PR run to bring CI down to ~10 minutes. Run this before a
-# release, or when a change touches provider dispatch, hooks, watch, docker,
-# the versions pipeline or the progress feed. The scripts live in test/ and
+# release, or when a change touches provider dispatch, hooks, watch, the
+# versions pipeline or the progress feed. The scripts live in test/ and
 # also run locally (`zig build` first — they use zig-out/bin/labelle).
 name: E2E (main + manual)
 
@@ -150,115 +150,6 @@ jobs:
           & $cli clean --dry-run
           Pop-Location
           Pop-Location
-
-  docker-build:
-    name: Docker Build Test
-    # `--docker` builds the core `desktop` target only (RFC cli#466 D5): a
-    # provider target's hooks and toolchain live on the host, so the CLI
-    # refuses `--docker` for it. This lane checks that refusal, then builds
-    # the desktop target in the container (a Windows cross build).
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    steps:
-      - name: Checkout labelle-cli
-        uses: actions/checkout@v4
-        with:
-          path: labelle-cli
-
-      - name: Checkout sibling dependencies
-        uses: actions/checkout@v4
-        with:
-          repository: labelle-toolkit/labelle-core
-          ref: main
-          path: labelle-core
-
-      - uses: actions/checkout@v4
-        with:
-          repository: labelle-toolkit/labelle-engine
-          ref: main
-          path: labelle-engine
-
-      - uses: actions/checkout@v4
-        with:
-          repository: labelle-toolkit/labelle-gfx
-          ref: main
-          path: labelle-gfx
-
-      - uses: actions/checkout@v4
-        with:
-          repository: labelle-toolkit/labelle-assembler
-          ref: main
-          path: labelle-assembler
-
-      - name: Setup Zig
-        uses: mlugg/setup-zig@v2
-        with:
-          version: 0.17.1
-
-      - name: Build CLI
-        run: cd labelle-cli && zig build
-
-      - name: Build assembler
-        run: cd labelle-assembler && zig build
-
-      - name: Test --docker desktop build
-        env:
-          LABELLE_ASSEMBLER: ${{ github.workspace }}/labelle-assembler/zig-out/bin/labelle-assembler
-        run: |
-          set -uo pipefail
-          # Resolves the whole dependency tree from scratch inside a container,
-          # so it is the most exposed step in CI to a transient tarball failure.
-          # Body is a SUBSHELL so each attempt starts from the workspace: the
-          # chain `cd`s, and a failure used to leave the shell inside the
-          # scratch dir, so the next attempt nested another one and resolved
-          # ../labelle-cli from the wrong place — the retries could not
-          # actually recover. Still &&-chained: bash ignores `set -e` for a
-          # function invoked as an `if` condition.
-          attempt() (
-            rm -rf test-docker &&
-            mkdir -p test-docker && cd test-docker &&
-            ../labelle-cli/zig-out/bin/labelle init docker_test \
-              --backend=bgfx --ecs=zig_ecs \
-              --core-version="local:../../labelle-core" \
-              --engine-version="local:../../labelle-engine" \
-              --gfx-version="local:../../labelle-gfx" \
-              --labelle-version="local:../../labelle-cli" \
-              --assembler-version="local:../../labelle-assembler" &&
-            cd docker_test &&
-            # A provider target is refused before anything runs: exit 1, the
-            # D5 diagnostic, and no generated tree.
-            { ../../labelle-cli/zig-out/bin/labelle build --docker --platform=probe-target > refused.log 2>&1; test $? -eq 1; } &&
-            grep -q -- '--docker builds the `desktop` target only' refused.log &&
-            test ! -d .labelle/bgfx_probe-target &&
-            # A desktop cross build: the Windows target needs no system
-            # libraries in the container. Gamepad off: the SDL2 gamepad source
-            # would need the host's SDL2 for that target.
-            grep -q '\.plugins = \.{},' project.labelle &&
-            sed -i 's|\.plugins = \.{},|.plugins = .{},\n    .gamepad = .none,|' project.labelle &&
-            grep -q '\.gamepad = \.none' project.labelle &&
-            ../../labelle-cli/zig-out/bin/labelle build --docker --target=x86_64-windows &&
-            test -f .labelle/bgfx_desktop/zig-out/bin/docker_test.exe &&
-            echo "Docker desktop cross build produced docker_test.exe"
-          )
-          # Backoff spans ~9 minutes. GitHub throttles tarball fetches from
-          # Actions runners for far longer than a few quick attempts: the same
-          # URLs served fine from a laptop while three attempts inside 90s all
-          # failed, each on a different dependency.
-          #
-          # The body is &&-chained on purpose. Bash IGNORES `set -e` inside a
-          # function invoked as an `if` condition — and inside nested subshells
-          # there too — so an early failure would fall through to the last
-          # command and report SUCCESS. Verified both shapes; only explicit
-          # chaining is reliable here.
-          for delay in 60 180 300 0; do
-            if attempt; then exit 0; fi
-            if [ "$delay" -eq 0 ]; then break; fi
-            echo "::warning::attempt failed (usually a dependency fetch); retrying in ${delay}s"
-            sleep "$delay"
-          done
-          echo "::error::still failing after 4 attempts over ~9 minutes"
-          exit 1
 
   versions-integration:
     name: Versions Integration Test

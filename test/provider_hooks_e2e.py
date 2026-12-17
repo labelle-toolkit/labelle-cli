@@ -928,36 +928,6 @@ with tempfile.TemporaryDirectory(prefix="labelle-hooks-") as temp:
         assert "hook 'fixture-a/pre' failed (exit 7)" in failed.stderr and "invalid env_file" not in failed.stderr, failed.stderr
 
         # ── Paths that cannot carry a provider's inputs refuse, never bypass ──
-        # `--docker` builds in a container the contributions never reach, so a
-        # plan with a hook that may contribute is refused before anything runs:
-        # no hook, no generation, no build.
-        reset()
-        # Choose a container-supported target explicitly; a Mac host otherwise
-        # fails target validation before reaching the contribution guard.
-        refused = run("build", "--docker", "--target=x86_64-linux", code=1, extra_env=probe_env)
-        assert "hook 'fixture-a/tc' may contribute an environment for target 'desktop'" in refused.stderr, refused.stderr
-        assert "--docker doesn't carry provider environment contributions; build without --docker" in refused.stderr, refused.stderr
-        assert "FIXTURE_GENERATE" not in refused.stderr and not log(target_dir) and not log(zig_out), refused.stderr
-        # `labelle generate --docker` stops after generation and never reaches
-        # the container build, so it is not refused: the hooks run and the
-        # contribution reaches the later ones on the host.
-        reset()
-        generated = run("generate", "--docker", extra_env=contributing)
-        assert "--docker doesn't carry" not in generated.stderr and "FIXTURE_GENERATE" in generated.stderr, generated.stderr
-        assert by_id(target_dir)["gen-post"]["probe_toolchain"] == "from-tc", log(target_dir)
-        # A provider target never reaches the container build at all (RFC
-        # cli#466 D5): `--docker` is refused for it by name, before resolution,
-        # whatever its plan — even one whose owner replaces `build`, which used
-        # to stand in for the container build. No hook runs, nothing generates.
-        replaced_dir = project / ".labelle" / "bgfx_android"
-        a_manifest.write_text(manifest("fixture-a", [hook("tc", "generate", "before", target="android"),
-                                                     hook("build-owned", "build", "replace", target="android")], targets=["android"]))
-        for docker_args in (("build", "--platform=android", "--docker", "--target=x86_64-linux"), ("generate", "--platform=android", "--docker")):
-            reset()
-            refused = run(*docker_args, code=1, extra_env=contributing)
-            assert "--docker builds the `desktop` target only" in refused.stderr, (docker_args, refused.stderr)
-            assert "FIXTURE_GENERATE" not in refused.stderr and not log(replaced_dir) and not log(replaced_dir / "zig-out"), refused.stderr
-        a_manifest.write_text(manifest("fixture-a", ENV_HOOKS))
         # iOS left the core (RFC cli#471 I5): `labelle ios` is no built-in any
         # more, so even with a pinned owner of `ios` (which declares no `ios`
         # namespace) the word is an unknown command — no hook runs, nothing

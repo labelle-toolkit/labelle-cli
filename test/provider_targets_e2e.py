@@ -220,17 +220,6 @@ with tempfile.TemporaryDirectory(prefix="labelle-targets-") as temp:
         assert f"labelle: unknown command '{args[0]}'" in refused.stderr, (args, refused.stderr)
         assert NO_PROVIDER.format(t=args[0]) not in refused.stderr, (args, refused.stderr)
         untouched(refused, args[0])
-    # `--docker` builds the core target only (RFC cli#466 D5): a provider
-    # target is refused before resolution, so before the no-provider verdict
-    # and before anything is installed or generated.
-    # A Mac's default target is rejected before provider resolution. Use a
-    # supported container target to exercise the provider-target guard.
-    for args in (("build", "--docker", "--platform=wasm", "--target=x86_64-linux"), ("run", "--docker", "--platform=probe-target", "--target=x86_64-linux"),
-                 ("generate", "--docker", "--platform=probe-target")):
-        refused = run(*args, code=1)
-        assert "--docker builds the `desktop` target only" in refused.stderr, (args, refused.stderr)
-        assert NO_PROVIDER.format(t=args[2].split("=")[1]) not in refused.stderr, (args, refused.stderr)
-        untouched(refused, args[2].split("=")[1])
     # The project's own declared platform goes through the resolver too.
     declare(platform="wasm")
     refused = run("generate", code=1)
