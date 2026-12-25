@@ -246,14 +246,7 @@ pub fn main(proc_init: std.process.Init) !u8 {
                     try appendExtraArg(&parsed_args, next_arg);
                 } else if (seen_subcommand) {
                     try appendExtraArg(&parsed_args, next_arg);
-                } else if (std.mem.eql(u8, next_arg, "core") or
-                    std.mem.eql(u8, next_arg, "engine") or
-                    std.mem.eql(u8, next_arg, "gfx") or
-                    std.mem.eql(u8, next_arg, "cli") or
-                    std.mem.eql(u8, next_arg, "labelle") or
-                    std.mem.eql(u8, next_arg, "assembler") or
-                    std.mem.eql(u8, next_arg, "all"))
-                {
+                } else if (isUpgradePackage(next_arg)) {
                     try appendExtraArg(&parsed_args, next_arg);
                     seen_subcommand = true;
                 } else if (!dir_set) {
@@ -429,6 +422,21 @@ fn isDirectoryShorthand(path: []const u8) bool {
 /// path such as `../game` is decided without discovering the project.
 fn mayNameProvider(token: []const u8) bool {
     return provider_contract.identifier(token);
+}
+
+/// The package words of `labelle upgrade [dir] [pkg] [ver]`. Any other bare
+/// word before one of these is the project dir.
+fn isUpgradePackage(word: []const u8) bool {
+    for ([_][]const u8{ "core", "engine", "gfx", "cli", "labelle", "backend", "assembler", "all" }) |name| {
+        if (std.mem.eql(u8, word, name)) return true;
+    }
+    return false;
+}
+
+test "isUpgradePackage: `upgrade backend` names a package, not a project dir (cli#616)" {
+    try std.testing.expect(isUpgradePackage("backend"));
+    try std.testing.expect(isUpgradePackage("assembler"));
+    try std.testing.expect(!isUpgradePackage("games/mine"));
 }
 
 test "mayNameProvider: only a namespace-shaped token reaches provider dispatch" {

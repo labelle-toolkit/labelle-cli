@@ -396,7 +396,13 @@ fn runGameTests(
     // named by a backend tag the CLI no longer knows — is gone: a refresh
     // that left no `tests/build.zig` is an error, not a reason to guess.
     if (!pathExists(tests_build_zig)) {
-        std.debug.print("labelle test: the refreshed generation has no .labelle/tests/build.zig; run `labelle generate` and check its output\n", .{});
+        // No tests backend declared, and no tests written for one: there is
+        // nothing to run, as in a project that was never generated.
+        if (!pathExists(authored)) return;
+        std.debug.print("labelle test: the refreshed generation has no .labelle/tests/build.zig. " ++
+            "Since labelle-assembler 0.155.0 a project names the backend its tests build on, in `.tests_backend_package`; " ++
+            "`labelle generate` prints the line to add to project.labelle (docs/migrating-to-7.0.md). " ++
+            "If it is there already, check that command's output.\n", .{});
         return error.GenerateFailed;
     }
     try hooks.run_step(allocator, project_dir, "tests", stats, verbose);
@@ -865,7 +871,22 @@ pub const GameTestFreshnessSpec = struct {
         try std.testing.expectEqual(@as(usize, 0), hook_log_len);
         // A generated backend dir (a `build.zig`) is a tree: refreshed.
         try tmp.dir.writeFile(io, .{ .sub_path = ".labelle/fixture_desktop/build.zig", .data = "//\n" });
-        try std.testing.expectError(error.GenerateFailed, runGameTests(std.testing.allocator, dir, &stats, false, recording_hooks));
+        try runGameTests(std.testing.allocator, dir, &stats, false, recording_hooks);
+        try std.testing.expectEqualStrings("R", hook_log[0..hook_log_len]);
+    }
+
+    test "no tests/ and no tests target is a no-op, not an error (labelle-assembler#1052)" {
+        var tmp = std.testing.tmpDir(.{});
+        defer tmp.cleanup();
+        const io = config.globalIo();
+        try tmp.dir.createDirPath(io, ".labelle/fixture_desktop");
+        try tmp.dir.writeFile(io, .{ .sub_path = ".labelle/fixture_desktop/build.zig", .data = "//\n" });
+        var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+        const dir = try tmpProjectPath(&tmp, &buf);
+
+        resetHookLog(false);
+        var stats = TestStats{};
+        try runGameTests(std.testing.allocator, dir, &stats, false, recording_hooks);
         try std.testing.expectEqualStrings("R", hook_log[0..hook_log_len]);
     }
 

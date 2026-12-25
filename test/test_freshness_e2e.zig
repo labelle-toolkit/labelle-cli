@@ -182,8 +182,9 @@ test "test freshness e2e: only `labelle test` between edits — edit, add, delet
     const project_labelle = try a.print(
         \\.{{
         \\    .name = "fresh_e2e", .title = "fresh_e2e", .width = 320, .height = 200, .target_fps = 60,
-        \\    .backend = .null, .y_axis = .up, .ecs = .zig_ecs, .plugins = .{{}},
+        \\    .y_axis = .up, .ecs = .zig_ecs, .plugins = .{{}},
         \\    .backend_package = .{{ .name = "null", .repo = "local:{s}/labelle-null", .version = "0.0.0" }},
+        \\    .tests_backend_package = .{{ .name = "null", .repo = "local:{s}/labelle-null", .version = "0.0.0" }},
         \\    .initial_prefab = "main", .states = .{{"playing"}}, .resources = .{{}},
         \\    .layers = .{{ .{{ .name = "world", .order = 0, .space = .world }} }},
         \\    .core_version = "local:{s}/labelle-core",
@@ -193,7 +194,7 @@ test "test freshness e2e: only `labelle test` between edits — edit, add, delet
         \\    .assembler_version = "local:{s}/labelle-assembler",
         \\}}
         \\
-    , .{ deps_dir, deps_dir, deps_dir, deps_dir, cli_src, deps_dir });
+    , .{ deps_dir, deps_dir, deps_dir, deps_dir, deps_dir, cli_src, deps_dir });
     for ([_][]const u8{ "scenes", "scripts/playing", "prefabs", "assets", "components", "hooks", "tests" }) |sub| {
         try tmp.dir.createDirPath(io, try std.fs.path.join(a, &.{ "fresh_e2e", sub }));
     }

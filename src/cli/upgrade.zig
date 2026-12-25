@@ -201,9 +201,9 @@ const backend_gate = "upgrade backend";
 /// `upgrade all`'s backend half (cli#471 D4): `labelle-assembler upgrade
 /// backend`, run by the assembler the just-written pins name, so the
 /// backend is judged against the NEW core/gfx by that assembler's version
-/// floors. It writes nothing for the `.backend` shorthand at its default,
-/// a local checkout or a third-party package, and bumps an explicit
-/// first-party pin to the assembler's default.
+/// floors. It moves the pin to the backend's latest release, leaves a local
+/// checkout alone, and rewrites the removed `.backend` key into the
+/// `.backend_package` it stood for (labelle-assembler#1052).
 ///
 /// When it refuses (or cannot run), gfx must not stay advanced past a
 /// backend that did not move (cli#339): `original` is written back and the

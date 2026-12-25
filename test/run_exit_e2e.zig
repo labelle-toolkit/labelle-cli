@@ -108,7 +108,7 @@ test "run exit e2e: the CLI's exit status is the game's — crash, abort, clean,
     const project_labelle = try a.print(
         \\.{{
         \\    .name = "exit_e2e", .title = "exit_e2e", .width = 320, .height = 200, .target_fps = 60,
-        \\    .backend = .null, .y_axis = .up, .ecs = .zig_ecs, .plugins = .{{}},
+        \\    .y_axis = .up, .ecs = .zig_ecs, .plugins = .{{}},
         \\    .backend_package = .{{ .name = "null", .repo = "local:{s}/labelle-null", .version = "0.0.0" }},
         \\    .initial_prefab = "main", .states = .{{"playing"}}, .resources = .{{}},
         \\    .layers = .{{ .{{ .name = "world", .order = 0, .space = .world }} }},

@@ -1,7 +1,8 @@
 .{
     .name = "plugin_manifest_test",
     .title = "Plugin Manifest Test",
-    .backend = .null,
+    .backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.6.0" },
+    .tests_backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.6.0" },
     .ecs = .mock,
     .y_axis = .up,
     .core_version = "local:../../../labelle-core",
