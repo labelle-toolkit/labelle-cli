@@ -202,9 +202,9 @@ const backend_gate = "upgrade backend";
 /// backend`, run by the assembler the just-written pins name, so the
 /// backend is judged against the NEW core/gfx by that assembler's version
 /// floors. It moves the pin to the backend's latest release and leaves a local
-/// checkout alone. A project with the removed `.backend` key only has it
-/// rewritten into the `.backend_package` it stood for, at the same version
-/// (labelle-assembler#1052).
+/// checkout alone. A project with the removed `.backend` key, or with a `tests/`
+/// and no `.tests_backend_package`, only gets the line it lacks, and keeps its
+/// backend version (labelle-assembler#1052).
 ///
 /// When it refuses (or cannot run), gfx must not stay advanced past a
 /// backend that did not move (cli#339): `original` is written back and the
