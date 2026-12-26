@@ -373,7 +373,7 @@ test "progress feed e2e: real build --progress=json, concurrent status file, fai
         \\.{{
         \\    .name = "progress_e2e", .title = "progress_e2e", .width = 800, .height = 600, .target_fps = 60,
         \\    .y_axis = .up,
-        \\    .backend = .null, .ecs = .zig_ecs, .plugins = .{{}},
+        \\    .ecs = .zig_ecs, .plugins = .{{}},
         \\    .backend_package = .{{ .name = "null", .repo = "local:{s}/labelle-null", .version = "0.0.0" }},
         \\    .layers = .{{ .{{ .name = "background", .order = 0, .space = .screen }}, .{{ .name = "world", .order = 1, .space = .world }}, .{{ .name = "ui", .order = 2, .space = .screen }} }},
         \\    .core_version = "local:{s}/labelle-core",

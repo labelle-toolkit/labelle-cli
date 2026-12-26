@@ -8,7 +8,7 @@ pub fn printHelp() void {
         \\Usage: labelle <command> [options]
         \\
         \\Commands:
-        \\  init <name> [dir]    Create a new labelle project
+        \\  init <name> [dir]    Create a new labelle project on the latest release of the default backend (`--backend=<name>` for another labelle backend; offline, pass `--backend-version=X.Y.Z --tests-backend-version=X.Y.Z`)
         \\  add pack <name>      Scaffold a pack (packs/<name>/ + pack.labelle)
         \\  add feature <kind> <name>  Scaffold a feature-unit (kind: need, role, status)
         \\  generate [dir] [--scene=<name>] [--platform=<p>] [--optimize=<mode>]  Generate .labelle/ assembler files
@@ -23,7 +23,7 @@ pub fn printHelp() void {
         \\  install assembler <ver>  Download and cache an assembler binary
         \\  install zig <ver>    Provision a managed Zig toolchain into ~/.labelle
         \\  assembler list       List cached assembler versions
-        \\  upgrade [dir] [pkg] [ver] [--check] [--json]  Bump versions in project.labelle (pkg: core, engine, gfx, cli, assembler, all); `--check` reports pins vs latest WITHOUT writing (exit 2 = updates available), `--json` emits a machine-readable report (implies --check)
+        \\  upgrade [dir] [pkg] [ver] [--check] [--json]  Bump versions in project.labelle (pkg: core, engine, gfx, cli, backend, assembler, all; `backend` without a version moves to its latest release, except that a first run which has a line to add or replace only does that; on assembler 0.155.0 or newer, every one but `assembler` also rewrites the removed `.backend` key into `.backend_package`); `--check` reports pins vs latest WITHOUT writing (exit 2 = updates available), `--json` emits a machine-readable report (implies --check)
         \\  update [ver] [--no-path] [--check] [--json]  Update the labelle CLI itself; `--check` reports installed vs latest WITHOUT installing (exit 2 = update available), `--json` emits a machine-readable report (implies --check)
         \\  clean [--dry-run] [--project=dir]  Remove unused cached package versions
         \\  test [dir] [--verbose] [--no-libs]  Run inline `test` blocks across the project source tree, then the game-side `tests/` through the generated build — which is REGENERATED first, every time, so an edited, added, deleted or renamed test is what runs (a failed regenerate fails the command; the previously generated tests are never run in its place). `--no-libs` skips only the source-tree walk. The final line counts test TARGETS; the per-test count is Zig's own summary above it

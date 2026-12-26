@@ -44,11 +44,11 @@ FAKE_ASSEMBLER = '''import sys
 from pathlib import Path
 argv = sys.argv[1:]
 def backend_of(root):
-    # The `.backend` shorthand as the assembler reads it (bgfx when absent):
+    # The `.backend_package` name as the assembler reads it (bgfx when absent):
     # the CLI takes the backend and the target dir from `describe` (cli#471 D4).
     text = (root / "project.labelle").read_text()
-    at = text.find(".backend = .")
-    return text[at + len(".backend = ."):].split()[0].strip(",}") if at >= 0 else "bgfx"
+    at = text.find(\'.backend_package = .{ .name = "\')
+    return text[at:].split(\'"\')[1] if at >= 0 else "bgfx"
 if argv and argv[0] == "--protocol-version":
     print(99)
 elif argv and argv[0] == "describe":
@@ -151,7 +151,7 @@ with tempfile.TemporaryDirectory(prefix="labelle-android-like-") as temp:
     def declare(*deps, extra=""):
         plugins = f', .plugins = .{{ {", ".join(deps)} }}' if deps else ""
         (project / "project.labelle").write_text(
-            f'.{{ .name = "game", .zig_version = "{version}", .backend = .bgfx{plugins}{extra} }}')
+            f'.{{ .name = "game", .zig_version = "{version}", .backend_package = .{{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.0.1" }}{plugins}{extra} }}')
 
     def run(*args, code=0, extra_env=None):
         global checks

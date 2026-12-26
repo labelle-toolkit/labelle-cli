@@ -15,7 +15,8 @@
 .{
     .name = "imgui_anchor_test",
     .title = "ImGui Anchor Test",
-    .backend = .bgfx,
+    .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.62.0" },
+    .tests_backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.6.0" },
     .y_axis = .up,
     .ecs = .zig_ecs,
     .gui = .{ .plugin = "imgui" },
