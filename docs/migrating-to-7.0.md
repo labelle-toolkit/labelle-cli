@@ -19,8 +19,9 @@ A project that already names its backend in `.backend_package` is not migrated,
 so for it both commands move the backend to its latest release. If it uses
 labelle-imgui, move that with it (see [below](#labelle-imgui)). A local
 checkout, a branch or a commit stays as it is. If the project has a `tests/`
-directory and no `.tests_backend_package`, the first run only adds that line;
-run it again to move the backend.
+directory and no `.tests_backend_package`, the first run adds that line and
+leaves the backend version as it is, even when `upgrade all` moves the other
+pins. Run it again before you generate, to move the backend.
 
 ## `.backend` is removed
 
