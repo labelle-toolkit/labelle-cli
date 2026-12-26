@@ -428,24 +428,80 @@ fn insertBeforeClosingBrace(allocator: std.mem.Allocator, old_content: []u8, fie
     const line = try allocator.print("    .{s} = \"{s}\",\n", .{ field_name, value });
     defer allocator.free(line);
 
-    // Find the last `}` in the content.
-    if (std.mem.lastIndexOfScalar(u8, old_content, '}')) |idx| {
-        var result: std.ArrayList(u8) = .empty;
-        try result.appendSlice(allocator, old_content[0..idx]);
-        try result.appendSlice(allocator, line);
-        try result.appendSlice(allocator, old_content[idx..]);
-        const owned = try result.toOwnedSlice(allocator);
-        allocator.free(old_content);
-        return owned;
-    }
+    const ends = structEnd(old_content) orelse return old_content; // no struct: unchanged
+    var result: std.ArrayList(u8) = .empty;
+    errdefer result.deinit(allocator);
+    try result.appendSlice(allocator, old_content[0 .. ends.last + 1]);
+    // The field before it may have no comma: a last field needs none.
+    if (old_content[ends.last] != ',' and old_content[ends.last] != '{') try result.append(allocator, ',');
+    const between = old_content[ends.last + 1 .. ends.close];
+    try result.appendSlice(allocator, between);
+    // On a line of its own, and never at the end of a comment.
+    if (std.mem.indexOfScalar(u8, between, '\n') == null) try result.append(allocator, '\n');
+    try result.appendSlice(allocator, line);
+    try result.appendSlice(allocator, old_content[ends.close..]);
+    const owned = try result.toOwnedSlice(allocator);
+    allocator.free(old_content);
+    return owned;
+}
 
-    // No closing brace found — return content unchanged.
-    return old_content;
+/// The `}` that closes the top-level struct, and the last byte before it that
+/// is not space or comment.
+fn structEnd(s: []const u8) ?struct { last: usize, close: usize } {
+    var last: ?usize = null;
+    var close: ?usize = null;
+    var i: usize = 0;
+    while (i < s.len) {
+        const start = i;
+        if (std.mem.startsWith(u8, s[i..], "//")) {
+            i = std.mem.indexOfScalarPos(u8, s, i, '\n') orelse s.len;
+            continue;
+        }
+        if (std.mem.startsWith(u8, s[i..], "\\\\")) { // a multi-line string line, its newline included
+            i = if (std.mem.indexOfScalarPos(u8, s, i, '\n')) |n| n + 1 else s.len;
+        } else if (s[i] == '"') {
+            i += 1;
+            while (i < s.len and s[i] != '"') i += if (s[i] == '\\') 2 else 1;
+            i = @min(i + 1, s.len);
+        } else i += 1;
+        if (std.ascii.isWhitespace(s[start])) continue;
+        last = close orelse last;
+        close = i - 1;
+    }
+    const end = close orelse return null;
+    if (s[end] != '}') return null;
+    return .{ .last = last orelse return null, .close = end };
 }
 
 // ── Tests ────────────────────────────────────────────────────────
 
 const testing = std.testing;
+
+test "insertBeforeClosingBrace: the result parses whatever the last field looks like (labelle-assembler#1057)" {
+    const a = testing.allocator;
+    const Game = struct { name: []const u8, y_axis: enum { up, down } = .up, assembler_version: []const u8 };
+    for ([_][]const u8{
+        ".{\n    .name = \"g\",\n    .y_axis = .up\n}\n",
+        ".{\n    .name = \"g\",\n    .y_axis = .up,\n}\n",
+        ".{\n    .name = \"g\",\n    .y_axis = .up // no comma } here\n}\n// the end }\n",
+        ".{ .name = \"g\" }",
+        ".{ .name = \"a // } b\" }",
+        ".{ .name =\n\\\\g }\n}",
+    }) |src| {
+        const out = try insertBeforeClosingBrace(a, try a.dupe(u8, src), "assembler_version", "1.2.3");
+        defer a.free(out);
+        const z = try a.dupeSentinel(u8, out, 0);
+        defer a.free(z);
+        var arena = std.heap.ArenaAllocator.init(a);
+        defer arena.deinit();
+        var diag: std.zon.parse.Diagnostics = undefined;
+        const got = std.zon.parse.fromSlice(Game, .{ .gpa = arena.allocator(), .arena = arena.allocator(), .source = z, .diagnostics = &diag }) catch |err| {
+            std.debug.print("does not parse:\n{s}\n", .{out});
+            return err;
+        };
+        try testing.expectEqualStrings("1.2.3", got.assembler_version);
+    }
+}
 
 test "replaceVersionField: a non-canonical spelling is rewritten (Codex P2 on #517)" {
     const a = testing.allocator;
