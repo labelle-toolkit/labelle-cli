@@ -778,10 +778,11 @@ pub const WindowsUpdateScriptSpec = struct {
         if (@import("builtin").os.tag != .windows) return error.SkipZigTest;
         const io = testing.io;
 
-        // The full-path form is for network folders; a local one stands in.
-        for ([_]struct { folder: []const u8, full_path: bool }{
-            .{ .folder = "Jos\u{e9} 100%TEMP%done", .full_path = false },
-            .{ .folder = "Jos\u{e9} & co", .full_path = true },
+        // The network folder is the same local one through the drive's
+        // administrative share, which needs an administrator (CI is one).
+        for ([_]struct { folder: []const u8, network: bool }{
+            .{ .folder = "Jos\u{e9} 100%TEMP%done", .network = false },
+            .{ .folder = "Jos\u{e9} & co", .network = true },
         }) |case| {
             var tmp = testing.tmpDir(.{});
             defer tmp.cleanup();
@@ -794,14 +795,20 @@ pub const WindowsUpdateScriptSpec = struct {
             try dir.writeFile(io, .{ .sub_path = "labelle-new.exe", .data = "new" });
             try dir.writeFile(io, .{ .sub_path = "labelle.exe", .data = "old" });
 
-            const bin_dir = try dir.realPathFileAlloc(io, ".", testing.allocator);
+            const local_dir = try dir.realPathFileAlloc(io, ".", testing.allocator);
+            defer testing.allocator.free(local_dir);
+            const bin_dir = if (case.network)
+                try testing.allocator.print("\\\\localhost\\{c}$\\{s}", .{ local_dir[0], local_dir[3..] })
+            else
+                try testing.allocator.dupe(u8, local_dir);
             defer testing.allocator.free(bin_dir);
+            if (case.network) std.Io.Dir.cwd().access(io, bin_dir, .{}) catch |err| {
+                if (testing.environ.containsUnemptyConstant("CI")) return err;
+                return error.SkipZigTest;
+            };
             const bat_path: []const u8 = try std.fs.path.join(testing.allocator, &.{ bin_dir, "labelle-update.bat" });
             defer testing.allocator.free(bat_path);
-            const launch: WindowsUpdateLaunch = if (case.full_path)
-                .{ .argv = (&bat_path)[0..1], .cwd = .inherit }
-            else
-                windowsUpdateLaunch(bin_dir, &bat_path);
+            const launch = windowsUpdateLaunch(bin_dir, &bat_path);
 
             const result = try std.process.run(testing.allocator, io, .{
                 .argv = launch.argv,
