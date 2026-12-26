@@ -209,6 +209,28 @@ fn windowsUpdateScript(
     return std.mem.replaceOwned(u8, allocator, text, "\n", "\r\n");
 }
 
+const WindowsUpdateLaunch = struct {
+    argv: []const []const u8,
+    cwd: std.process.Child.Cwd,
+};
+
+/// How to run the helper script. `spawn` does not wait for it, so it outlives
+/// this process without `start`, which would open a second `cmd` (without
+/// `/d`) and take a quoted path as a window title.
+///
+/// Normally by name from its own folder: `cmd` would expand a `%` in a full
+/// path (#623). `/d` skips the user's AutoRun commands, which could change the
+/// folder first. `cmd` cannot start in a network folder, so there the script
+/// is run by full path; `spawn` itself then calls `cmd` with `/d` and quotes.
+fn windowsUpdateLaunch(bin_dir: []const u8, bat_path: *const []const u8) WindowsUpdateLaunch {
+    const is_unc = std.mem.startsWith(u8, bin_dir, "\\\\") or std.mem.startsWith(u8, bin_dir, "//");
+    if (is_unc) return .{ .argv = bat_path[0..1], .cwd = .inherit };
+    return .{
+        .argv = &.{ "cmd.exe", "/d", "/c", ".\\labelle-update.bat" },
+        .cwd = .{ .path = bin_dir },
+    };
+}
+
 /// Self-update the CLI binary by downloading from the release server.
 pub fn cmdUpdate(allocator: std.mem.Allocator, cmd_args: []const []const u8) !void {
     const parsed = try parseUpdateArgs(cmd_args);
@@ -334,7 +356,7 @@ pub fn cmdUpdate(allocator: std.mem.Allocator, cmd_args: []const []const u8) !vo
     }
 
     if (builtin.target.os.tag == .windows) {
-        const bat_path = try std.fs.path.join(allocator, &.{ bin_dir, "labelle-update.bat" });
+        const bat_path: []const u8 = try std.fs.path.join(allocator, &.{ bin_dir, "labelle-update.bat" });
         defer allocator.free(bat_path);
 
         const bat_content = try windowsUpdateScript(allocator, tmp_path, bin_path);
@@ -354,13 +376,8 @@ pub fn cmdUpdate(allocator: std.mem.Allocator, cmd_args: []const []const u8) !vo
         };
         bat_file.close(io_w);
 
-        _ = std.process.spawn(io_w, .{
-            // By name from its own folder, not by full path: `start` takes a
-            // quoted first argument (a path with a space) as a window title,
-            // and `cmd` expands a `%` in it (#623).
-            .argv = &.{ "cmd.exe", "/c", "start", "/b", ".\\labelle-update.bat" },
-            .cwd = .{ .path = bin_dir },
-        }) catch |err| {
+        const launch = windowsUpdateLaunch(bin_dir, &bat_path);
+        _ = std.process.spawn(io_w, .{ .argv = launch.argv, .cwd = launch.cwd }) catch |err| {
             std.debug.print("labelle: could not launch update script: {any}\n", .{err});
             std.debug.print("  downloaded to {s} — move it manually to {s}\n", .{ tmp_path, bin_path });
             return;
@@ -740,6 +757,63 @@ pub const WindowsUpdateScriptSpec = struct {
             defer testing.allocator.free(installed);
             try testing.expectEqualStrings("new", installed);
             try testing.expectError(error.FileNotFound, dir.access(io, "labelle-new.exe", .{}));
+        }
+    }
+
+    test "the launch skips AutoRun and never sets a network folder as cwd (#623)" {
+        const local_bat: []const u8 = "C:\\Users\\100%TEMP%done\\bin\\labelle-update.bat";
+        const local = windowsUpdateLaunch("C:\\Users\\100%TEMP%done\\bin", &local_bat);
+        try testing.expectEqualStrings("/d", local.argv[1]);
+        try testing.expectEqualStrings(".\\labelle-update.bat", local.argv[3]);
+        try testing.expectEqualStrings("C:\\Users\\100%TEMP%done\\bin", local.cwd.path);
+
+        const share_bat: []const u8 = "\\\\server\\share\\bin\\labelle-update.bat";
+        const share = windowsUpdateLaunch("\\\\server\\share\\bin", &share_bat);
+        try testing.expectEqual(@as(usize, 1), share.argv.len);
+        try testing.expectEqualStrings(share_bat, share.argv[0]);
+        try testing.expect(share.cwd == .inherit);
+    }
+
+    test "both ways to launch the script replace the binary (#623)" {
+        if (@import("builtin").os.tag != .windows) return error.SkipZigTest;
+        const io = testing.io;
+
+        // The full-path form is for network folders; a local one stands in.
+        for ([_]struct { folder: []const u8, full_path: bool }{
+            .{ .folder = "Jos\u{e9} 100%TEMP%done", .full_path = false },
+            .{ .folder = "Jos\u{e9} & co", .full_path = true },
+        }) |case| {
+            var tmp = testing.tmpDir(.{});
+            defer tmp.cleanup();
+            try tmp.dir.createDirPath(io, case.folder);
+            var dir = try tmp.dir.openDir(io, case.folder, .{});
+            defer dir.close(io);
+            const s = try script(testing.allocator);
+            defer testing.allocator.free(s);
+            try dir.writeFile(io, .{ .sub_path = "labelle-update.bat", .data = s });
+            try dir.writeFile(io, .{ .sub_path = "labelle-new.exe", .data = "new" });
+            try dir.writeFile(io, .{ .sub_path = "labelle.exe", .data = "old" });
+
+            const bin_dir = try dir.realPathFileAlloc(io, ".", testing.allocator);
+            defer testing.allocator.free(bin_dir);
+            const bat_path: []const u8 = try std.fs.path.join(testing.allocator, &.{ bin_dir, "labelle-update.bat" });
+            defer testing.allocator.free(bat_path);
+            const launch: WindowsUpdateLaunch = if (case.full_path)
+                .{ .argv = (&bat_path)[0..1], .cwd = .inherit }
+            else
+                windowsUpdateLaunch(bin_dir, &bat_path);
+
+            const result = try std.process.run(testing.allocator, io, .{
+                .argv = launch.argv,
+                .cwd = launch.cwd,
+                .create_no_window = true,
+            });
+            defer testing.allocator.free(result.stdout);
+            defer testing.allocator.free(result.stderr);
+
+            const installed = try dir.readFileAlloc(io, "labelle.exe", testing.allocator, .limited(16));
+            defer testing.allocator.free(installed);
+            try testing.expectEqualStrings("new", installed);
         }
     }
 
