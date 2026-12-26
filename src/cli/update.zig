@@ -118,7 +118,7 @@ const windows_update_max_tries = 30;
 /// batch file, spawns it detached, and exits; the helper waits for the lock to
 /// drop, moves the freshly downloaded binary into place, and deletes itself.
 ///
-/// Four things here are deliberate and must not be "simplified" back:
+/// Five things here are deliberate and must not be "simplified" back:
 ///
 ///   1. **The delay is `ping.exe` by ABSOLUTE PATH, not `timeout`.** Two
 ///      independent reasons, both verified on Windows 11:
@@ -155,43 +155,29 @@ const windows_update_max_tries = 30;
 ///      `The batch file cannot be found.` line. Popping the batch context
 ///      first makes the delete the last thing that happens.
 ///
-///   4. **The interpolated paths go through `escapeBatchPercent`.** See there:
-///      an unescaped `%` in an installation path is expanded by `cmd` and the
-///      binary lands somewhere else entirely.
+///   4. **The text is pure ASCII with CRLF line endings.** `cmd` reads a batch
+///      file in the console's code page. With LF endings and a non-ASCII
+///      character, code page 65001 (UTF-8) makes it lose its place and run
+///      the lines from the wrong offset, so nothing is replaced (#623).
 ///
-/// Double every `%` so `cmd` treats it as a literal (CodeRabbit, PR #376).
+///   5. **Folders are `%~dp0`, never written out.** The script, the download
+///      and the installed binary share one folder. An accented folder name
+///      written here as UTF-8 is misread in any other code page and the
+///      `move` fails (#623), and a `%` in it would be expanded by `cmd`.
+///      `%~dp0` has neither problem: `cmd` fills it in from the script's own
+///      path and does not expand the result again.
 ///
-/// A batch file expands `%NAME%` at parse time, so an installation path that
-/// legitimately contains percent-delimited text is silently rewritten before
-/// `move` ever sees it. Verified on Windows 11 — a directory literally named
-/// `100%TEMP%done` renders unescaped as `100C:\Users\...\Tempdone`, i.e. the
-/// helper moves the new binary to the wrong place (or fails outright); with
-/// `%%` it renders and moves correctly. `%` is legal in a Windows path and
-/// reachable here through the user profile or a `LABELLE_CACHE` override.
-///
-/// Caller owns the returned buffer.
-fn escapeBatchPercent(allocator: std.mem.Allocator, s: []const u8) ![]u8 {
-    var out: std.ArrayList(u8) = .empty;
-    errdefer out.deinit(allocator);
-    for (s) |c| {
-        if (c == '%') try out.append(allocator, '%');
-        try out.append(allocator, c);
-    }
-    return out.toOwnedSlice(allocator);
-}
-
-/// Caller owns the returned buffer.
+/// Only the file names of the two paths are used. Caller owns the returned
+/// buffer.
 fn windowsUpdateScript(
     allocator: std.mem.Allocator,
-    tmp_path_raw: []const u8,
-    bin_path_raw: []const u8,
+    tmp_path: []const u8,
+    bin_path: []const u8,
 ) ![]u8 {
-    const tmp_path = try escapeBatchPercent(allocator, tmp_path_raw);
-    defer allocator.free(tmp_path);
-    const bin_path = try escapeBatchPercent(allocator, bin_path_raw);
-    defer allocator.free(bin_path);
+    const tmp_name = std.fs.path.basenameWindows(tmp_path);
+    const bin_name = std.fs.path.basenameWindows(bin_path);
 
-    return allocator.print(
+    const text = try allocator.print(
         \\@echo off
         \\setlocal
         \\if not defined SystemRoot set "SystemRoot=C:\Windows"
@@ -199,12 +185,12 @@ fn windowsUpdateScript(
         \\set /a tries=0
         \\:wait
         \\"%LABELLE_SLEEP%" -n 2 127.0.0.1 >nul 2>&1
-        \\move /Y "{s}" "{s}" >nul 2>&1
+        \\move /Y "%~dp0{s}" "%~dp0{s}" >nul 2>&1
         \\if not errorlevel 1 goto done
         \\set /a tries+=1
         \\if %tries% lss {d} goto wait
-        \\echo labelle: could not replace "{s}" after {d} attempts.
-        \\echo labelle: the new binary is at "{s}" — move it there manually.
+        \\echo labelle: could not replace "%~dp0{s}" after {d} attempts.
+        \\echo labelle: the new binary is at "%~dp0{s}" - move it there manually.
         \\goto end
         \\:done
         \\echo Update complete.
@@ -212,13 +198,37 @@ fn windowsUpdateScript(
         \\(goto) 2>nul & del "%~f0"
         \\
     , .{
-        tmp_path,
-        bin_path,
+        tmp_name,
+        bin_name,
         windows_update_max_tries,
-        bin_path,
+        bin_name,
         windows_update_max_tries,
-        tmp_path,
+        tmp_name,
     });
+    defer allocator.free(text);
+    return std.mem.replaceOwned(u8, allocator, text, "\n", "\r\n");
+}
+
+const WindowsUpdateLaunch = struct {
+    argv: []const []const u8,
+    cwd: std.process.Child.Cwd,
+};
+
+/// How to run the helper script. `spawn` does not wait for it, so it outlives
+/// this process without `start`, which would open a second `cmd` (without
+/// `/d`) and take a quoted path as a window title.
+///
+/// Normally by name from its own folder: `cmd` would expand a `%` in a full
+/// path (#623). `/d` skips the user's AutoRun commands, which could change the
+/// folder first. `cmd` cannot start in a network folder, so there the script
+/// is run by full path; `spawn` itself then calls `cmd` with `/d` and quotes.
+fn windowsUpdateLaunch(bin_dir: []const u8, bat_path: *const []const u8) WindowsUpdateLaunch {
+    const is_unc = std.mem.startsWith(u8, bin_dir, "\\\\") or std.mem.startsWith(u8, bin_dir, "//");
+    if (is_unc) return .{ .argv = bat_path[0..1], .cwd = .inherit };
+    return .{
+        .argv = &.{ "cmd.exe", "/d", "/c", ".\\labelle-update.bat" },
+        .cwd = .{ .path = bin_dir },
+    };
 }
 
 /// Self-update the CLI binary by downloading from the release server.
@@ -346,7 +356,7 @@ pub fn cmdUpdate(allocator: std.mem.Allocator, cmd_args: []const []const u8) !vo
     }
 
     if (builtin.target.os.tag == .windows) {
-        const bat_path = try std.fs.path.join(allocator, &.{ bin_dir, "labelle-update.bat" });
+        const bat_path: []const u8 = try std.fs.path.join(allocator, &.{ bin_dir, "labelle-update.bat" });
         defer allocator.free(bat_path);
 
         const bat_content = try windowsUpdateScript(allocator, tmp_path, bin_path);
@@ -366,9 +376,8 @@ pub fn cmdUpdate(allocator: std.mem.Allocator, cmd_args: []const []const u8) !vo
         };
         bat_file.close(io_w);
 
-        _ = std.process.spawn(io_w, .{
-            .argv = &.{ "cmd.exe", "/c", "start", "/b", bat_path },
-        }) catch |err| {
+        const launch = windowsUpdateLaunch(bin_dir, &bat_path);
+        _ = std.process.spawn(io_w, .{ .argv = launch.argv, .cwd = launch.cwd }) catch |err| {
             std.debug.print("labelle: could not launch update script: {any}\n", .{err});
             std.debug.print("  downloaded to {s} — move it manually to {s}\n", .{ tmp_path, bin_path });
             return;
@@ -635,7 +644,7 @@ pub const WindowsUpdateScriptSpec = struct {
     const testing = std.testing;
 
     fn script(allocator: std.mem.Allocator) ![]u8 {
-        return windowsUpdateScript(allocator, "C:\\tmp\\labelle-new.exe", "C:\\bin\\labelle.exe");
+        return windowsUpdateScript(allocator, "C:\\bin\\labelle-new.exe", "C:\\bin\\labelle.exe");
     }
 
     test "the delay never uses `timeout`, under any spelling" {
@@ -684,7 +693,7 @@ pub const WindowsUpdateScriptSpec = struct {
     test "give-up branch tells the user where the new binary is" {
         const s = try script(testing.allocator);
         defer testing.allocator.free(s);
-        try testing.expect(std.mem.indexOf(u8, s, "C:\\tmp\\labelle-new.exe\" — move it there manually") != null);
+        try testing.expect(std.mem.indexOf(u8, s, "\"%~dp0labelle-new.exe\" - move it there manually") != null);
     }
 
     test "self-delete pops the batch context first" {
@@ -695,30 +704,130 @@ pub const WindowsUpdateScriptSpec = struct {
         try testing.expect(std.mem.indexOf(u8, s, "(goto) 2>nul & del \"%~f0\"") != null);
     }
 
-    test "a percent sign in a path is escaped so cmd cannot expand it" {
-        // CodeRabbit, PR #376. `%` is legal in a Windows path (reachable via
-        // the user profile or a LABELLE_CACHE override). Unescaped, cmd
-        // expands `%TEMP%` at parse time and the helper moves the new binary
-        // to a path that has nothing to do with the install location.
+    test "the script is ASCII with CRLF endings, whatever the install folder" {
         const s = try windowsUpdateScript(
             testing.allocator,
-            "C:\\tmp\\100%TEMP%done\\labelle-new.exe",
-            "C:\\bin\\100%TEMP%done\\labelle.exe",
+            "C:\\Users\\Jos\u{e9}\\100%TEMP%done\\labelle-new.exe",
+            "C:\\Users\\Jos\u{e9}\\100%TEMP%done\\labelle.exe",
         );
         defer testing.allocator.free(s);
 
-        try testing.expect(std.mem.indexOf(u8, s, "C:\\tmp\\100%%TEMP%%done\\labelle-new.exe") != null);
-        try testing.expect(std.mem.indexOf(u8, s, "C:\\bin\\100%%TEMP%%done\\labelle.exe") != null);
-        // The single-percent form must not survive anywhere in the script.
-        try testing.expect(std.mem.indexOf(u8, s, "100%TEMP%done") == null);
+        for (s, 0..) |c, i| {
+            try testing.expect(std.ascii.isAscii(c));
+            if (c == '\n') try testing.expect(i > 0 and s[i - 1] == '\r');
+        }
+        // The folder comes from `%~dp0`, so its `%` is never there to expand.
+        try testing.expect(std.mem.indexOf(u8, s, "TEMP") == null);
     }
 
-    test "escaping leaves the template's own cmd variables alone" {
+    test "cmd replaces the binary in every console code page (#623)" {
+        if (@import("builtin").os.tag != .windows) return error.SkipZigTest;
+        const io = testing.io;
+
+        // 437 is a legacy console, 65001 is UTF-8. `chcp` runs in a console of
+        // its own (`create_no_window`), so the one running the tests keeps its
+        // code page.
+        for ([_][]const u8{
+            "chcp 437 >nul & call .\\labelle-update.bat",
+            "chcp 65001 >nul & call .\\labelle-update.bat",
+        }) |command| {
+            var tmp = testing.tmpDir(.{});
+            defer tmp.cleanup();
+            const folder = "Jos\u{e9} 100%TEMP%done";
+            try tmp.dir.createDirPath(io, folder);
+            var dir = try tmp.dir.openDir(io, folder, .{});
+            defer dir.close(io);
+
+            const s = try script(testing.allocator);
+            defer testing.allocator.free(s);
+            try dir.writeFile(io, .{ .sub_path = "labelle-update.bat", .data = s });
+            try dir.writeFile(io, .{ .sub_path = "labelle-new.exe", .data = "new" });
+            try dir.writeFile(io, .{ .sub_path = "labelle.exe", .data = "old" });
+
+            const result = try std.process.run(testing.allocator, io, .{
+                .argv = &.{ "cmd.exe", "/d", "/c", command },
+                .cwd = .{ .dir = dir },
+                .create_no_window = true,
+            });
+            defer testing.allocator.free(result.stdout);
+            defer testing.allocator.free(result.stderr);
+
+            try testing.expectEqualStrings("", result.stderr);
+            const installed = try dir.readFileAlloc(io, "labelle.exe", testing.allocator, .limited(16));
+            defer testing.allocator.free(installed);
+            try testing.expectEqualStrings("new", installed);
+            try testing.expectError(error.FileNotFound, dir.access(io, "labelle-new.exe", .{}));
+        }
+    }
+
+    test "the launch skips AutoRun and never sets a network folder as cwd (#623)" {
+        const local_bat: []const u8 = "C:\\Users\\100%TEMP%done\\bin\\labelle-update.bat";
+        const local = windowsUpdateLaunch("C:\\Users\\100%TEMP%done\\bin", &local_bat);
+        try testing.expectEqualStrings("/d", local.argv[1]);
+        try testing.expectEqualStrings(".\\labelle-update.bat", local.argv[3]);
+        try testing.expectEqualStrings("C:\\Users\\100%TEMP%done\\bin", local.cwd.path);
+
+        const share_bat: []const u8 = "\\\\server\\share\\bin\\labelle-update.bat";
+        const share = windowsUpdateLaunch("\\\\server\\share\\bin", &share_bat);
+        try testing.expectEqual(@as(usize, 1), share.argv.len);
+        try testing.expectEqualStrings(share_bat, share.argv[0]);
+        try testing.expect(share.cwd == .inherit);
+    }
+
+    test "both ways to launch the script replace the binary (#623)" {
+        if (@import("builtin").os.tag != .windows) return error.SkipZigTest;
+        const io = testing.io;
+
+        // The network folder is the same local one through the drive's
+        // administrative share, which needs an administrator (CI is one).
+        for ([_]struct { folder: []const u8, network: bool }{
+            .{ .folder = "Jos\u{e9} 100%TEMP%done", .network = false },
+            .{ .folder = "Jos\u{e9} & co", .network = true },
+        }) |case| {
+            var tmp = testing.tmpDir(.{});
+            defer tmp.cleanup();
+            try tmp.dir.createDirPath(io, case.folder);
+            var dir = try tmp.dir.openDir(io, case.folder, .{});
+            defer dir.close(io);
+            const s = try script(testing.allocator);
+            defer testing.allocator.free(s);
+            try dir.writeFile(io, .{ .sub_path = "labelle-update.bat", .data = s });
+            try dir.writeFile(io, .{ .sub_path = "labelle-new.exe", .data = "new" });
+            try dir.writeFile(io, .{ .sub_path = "labelle.exe", .data = "old" });
+
+            const local_dir = try dir.realPathFileAlloc(io, ".", testing.allocator);
+            defer testing.allocator.free(local_dir);
+            const bin_dir = if (case.network)
+                try testing.allocator.print("\\\\localhost\\{c}$\\{s}", .{ local_dir[0], local_dir[3..] })
+            else
+                try testing.allocator.dupe(u8, local_dir);
+            defer testing.allocator.free(bin_dir);
+            if (case.network) std.Io.Dir.cwd().access(io, bin_dir, .{}) catch |err| {
+                if (testing.environ.containsUnemptyConstant("CI")) return err;
+                return error.SkipZigTest;
+            };
+            const bat_path: []const u8 = try std.fs.path.join(testing.allocator, &.{ bin_dir, "labelle-update.bat" });
+            defer testing.allocator.free(bat_path);
+            const launch = windowsUpdateLaunch(bin_dir, &bat_path);
+
+            const result = try std.process.run(testing.allocator, io, .{
+                .argv = launch.argv,
+                .cwd = launch.cwd,
+                .create_no_window = true,
+            });
+            defer testing.allocator.free(result.stdout);
+            defer testing.allocator.free(result.stderr);
+
+            const installed = try dir.readFileAlloc(io, "labelle.exe", testing.allocator, .limited(16));
+            defer testing.allocator.free(installed);
+            try testing.expectEqualStrings("new", installed);
+        }
+    }
+
+    test "the template's own cmd variables are left alone" {
         const s = try script(testing.allocator);
         defer testing.allocator.free(s);
 
-        // Paths in this script carry no `%`, so the only `%` left must be the
-        // template's own expansions — escaping them would break the script.
         try testing.expect(std.mem.indexOf(u8, s, "%SystemRoot%\\System32\\ping.exe") != null);
         try testing.expect(std.mem.indexOf(u8, s, "\"%LABELLE_SLEEP%\"") != null);
         try testing.expect(std.mem.indexOf(u8, s, "if %tries% lss 30") != null);
@@ -728,7 +837,7 @@ pub const WindowsUpdateScriptSpec = struct {
     test "still moves the downloaded binary onto the installed path" {
         const s = try script(testing.allocator);
         defer testing.allocator.free(s);
-        try testing.expect(std.mem.indexOf(u8, s, "move /Y \"C:\\tmp\\labelle-new.exe\" \"C:\\bin\\labelle.exe\"") != null);
+        try testing.expect(std.mem.indexOf(u8, s, "move /Y \"%~dp0labelle-new.exe\" \"%~dp0labelle.exe\"") != null);
         try testing.expect(std.mem.indexOf(u8, s, "echo Update complete.") != null);
     }
 };
