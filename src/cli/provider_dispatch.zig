@@ -703,6 +703,29 @@ test "a provider tool is built with a global cache that is not the shared packag
     try std.testing.expect(!std.mem.startsWith(u8, host.packages, private));
 }
 
+/// How long `runTool` keeps trying to remove its workspace.
+const workspace_removal_ms = 2000;
+
+/// Delete `dir`, trying again for up to `budget_ms`. Windows keeps a program
+/// locked for a moment (about 0.1 s) after it exits, so the first try right
+/// after a tool ran fails there (#618). Other errors are returned at once, and
+/// so is every error on the other systems, where waiting changes nothing.
+pub fn removeWorkspace(io: std.Io, dir: []const u8, budget_ms: i64) std.Io.Dir.DeleteTreeError!void {
+    const start = std.Io.Clock.awake.now(io).toMilliseconds();
+    while (true) {
+        std.Io.Dir.cwd().deleteTree(io, dir) catch |err| {
+            const locked = builtin.target.os.tag == .windows and switch (err) {
+                error.AccessDenied, error.PermissionDenied, error.FileBusy => true,
+                else => false,
+            };
+            if (!locked or std.Io.Clock.awake.now(io).toMilliseconds() - start >= budget_ms) return err;
+            io.sleep(.fromMilliseconds(20), .awake) catch return err;
+            continue;
+        };
+        return;
+    }
+}
+
 /// Build the tool in a fresh isolated prefix, verify the declared executable,
 /// write the context file and run it. Returns the tool's exit status; the
 /// workspace is removed whatever happens.
@@ -714,7 +737,7 @@ pub fn runTool(a: std.mem.Allocator, host: Host, root: []const u8, provider: Pro
     const run_dir = try std.fs.path.join(a, &.{ runs, &std.fmt.bytesToHex(random, .lower) });
     try std.Io.Dir.cwd().createDir(io, run_dir, .default_dir);
     // Only the freshly-created per-invocation directory is ever removed.
-    defer std.Io.Dir.cwd().deleteTree(io, run_dir) catch |err| {
+    defer removeWorkspace(io, run_dir, workspace_removal_ms) catch |err| {
         std.debug.print("labelle: could not remove provider workspace '{s}': {s}\n", .{ run_dir, @errorName(err) });
     };
     const prefix = try std.fs.path.join(a, &.{ run_dir, "install" });

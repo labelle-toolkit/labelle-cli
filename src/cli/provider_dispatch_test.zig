@@ -23,6 +23,7 @@ const contained = pd.contained;
 const discover = pd.discover;
 const discoverAll = pd.discoverAll;
 const dispatch = pd.dispatch;
+const removeWorkspace = pd.removeWorkspace;
 const resolveHostWith = pd.resolveHostWith;
 const resolveOwnSettings = pd.resolveOwnSettings;
 const resolveSettings = pd.resolveSettings;
@@ -512,4 +513,43 @@ test "provider dispatch: a HostCache resolves once, and keeps a success or a fai
     var working: HostCache = .{ .resolve = Probe.resolve };
     for (0..3) |_| try std.testing.expectEqualStrings("/z", (try working.get(std.testing.allocator, "/proj")).zig);
     try std.testing.expectEqual(@as(usize, 2), Probe.calls);
+}
+
+test "provider dispatch: a workspace whose program is still locked is removed, within a bounded time (#618)" {
+    if (builtin.target.os.tag != .windows) return error.SkipZigTest; // only Windows locks a running program
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const io = config.globalIo();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const base = try tmp.dir.realPathFileAlloc(io, ".", a);
+    const run_dir = try std.fs.path.join(a, &.{ base, "run" });
+    try tmp.dir.createDirPath(io, "run/install/bin");
+    const exe = try std.fs.path.join(a, &.{ run_dir, "install", "bin", "tool.exe" });
+    // `sort` waits for its stdin to close, so the test decides when it exits.
+    const system = "C:\\Windows\\System32\\sort.exe";
+    try std.Io.Dir.cwd().copyFile(system, std.Io.Dir.cwd(), exe, io, .{});
+    var child = try std.process.spawn(io, .{ .argv = &.{exe}, .cwd = .{ .path = base }, .stdin = .pipe, .stdout = .ignore, .stderr = .ignore });
+    defer child.kill(io);
+
+    // Running for the whole budget: the error comes back, after the budget.
+    const start = std.Io.Clock.awake.now(io).toMilliseconds();
+    try std.testing.expectError(error.AccessDenied, removeWorkspace(io, run_dir, 100));
+    const waited = std.Io.Clock.awake.now(io).toMilliseconds() - start;
+    try std.testing.expect(waited >= 100);
+    try tmp.dir.access(io, "run/install/bin/tool.exe", .{});
+
+    // Exits while the removal is retrying: the directory goes away.
+    const closer = try std.Thread.spawn(.{}, struct {
+        fn run(c: *std.process.Child, thread_io: std.Io) void {
+            thread_io.sleep(.fromMilliseconds(150), .awake) catch {};
+            c.stdin.?.close(thread_io);
+            c.stdin = null;
+        }
+    }.run, .{ &child, io });
+    const removed = removeWorkspace(io, run_dir, 10_000);
+    closer.join();
+    try removed;
+    try std.testing.expectError(error.FileNotFound, tmp.dir.access(io, "run", .{}));
 }
