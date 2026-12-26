@@ -201,9 +201,10 @@ const backend_gate = "upgrade backend";
 /// `upgrade all`'s backend half (cli#471 D4): `labelle-assembler upgrade
 /// backend`, run by the assembler the just-written pins name, so the
 /// backend is judged against the NEW core/gfx by that assembler's version
-/// floors. It moves the pin to the backend's latest release, leaves a local
-/// checkout alone, and rewrites the removed `.backend` key into the
-/// `.backend_package` it stood for (labelle-assembler#1052).
+/// floors. It moves the pin to the backend's latest release and leaves a local
+/// checkout alone. A project with the removed `.backend` key only has it
+/// rewritten into the `.backend_package` it stood for, at the same version
+/// (labelle-assembler#1052).
 ///
 /// When it refuses (or cannot run), gfx must not stay advanced past a
 /// backend that did not move (cli#339): `original` is written back and the
@@ -459,9 +460,9 @@ fn structEnd(s: []const u8) ?struct { last: usize, close: usize } {
         }
         if (std.mem.startsWith(u8, s[i..], "\\\\")) { // a multi-line string line, its newline included
             i = if (std.mem.indexOfScalarPos(u8, s, i, '\n')) |n| n + 1 else s.len;
-        } else if (s[i] == '"') {
+        } else if (s[i] == '"' or s[i] == '\'') {
             i += 1;
-            while (i < s.len and s[i] != '"') i += if (s[i] == '\\') 2 else 1;
+            while (i < s.len and s[i] != s[start]) i += if (s[i] == '\\') 2 else 1;
             i = @min(i + 1, s.len);
         } else i += 1;
         if (std.ascii.isWhitespace(s[start])) continue;
@@ -479,7 +480,7 @@ const testing = std.testing;
 
 test "insertBeforeClosingBrace: the result parses whatever the last field looks like (labelle-assembler#1057)" {
     const a = testing.allocator;
-    const Game = struct { name: []const u8, y_axis: enum { up, down } = .up, assembler_version: []const u8 };
+    const Game = struct { name: []const u8, width: u32 = 0, y_axis: enum { up, down } = .up, assembler_version: []const u8 };
     for ([_][]const u8{
         ".{\n    .name = \"g\",\n    .y_axis = .up\n}\n",
         ".{\n    .name = \"g\",\n    .y_axis = .up,\n}\n",
@@ -487,6 +488,8 @@ test "insertBeforeClosingBrace: the result parses whatever the last field looks 
         ".{ .name = \"g\" }",
         ".{ .name = \"a // } b\" }",
         ".{ .name =\n\\\\g }\n}",
+        ".{ .name = \"g\", .width = '\"' }\n",
+        ".{ .name = \"g\", .width = '}' }\n// '\n",
     }) |src| {
         const out = try insertBeforeClosingBrace(a, try a.dupe(u8, src), "assembler_version", "1.2.3");
         defer a.free(out);

@@ -15,6 +15,10 @@ version. If you keep your own pins, set `.assembler_version = "0.155.0"` first
 and then run `labelle upgrade backend`: on a project that still has `.backend`,
 that changes no version. Comments and layout are kept. Commit the result.
 
+A project that already names its backend in `.backend_package` is not migrated,
+so for it both commands move the backend to its latest release. If it uses
+labelle-imgui, move that with it (see [below](#labelle-imgui)).
+
 ## `.backend` is removed
 
 ```zig
