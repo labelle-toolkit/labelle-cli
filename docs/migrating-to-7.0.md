@@ -1,6 +1,6 @@
 # Migrating a project to labelle CLI 7.0
 
-CLI 7.0 pairs with labelle-assembler 0.156.0. Since 0.155.0 the assembler knows no graphics backend
+CLI 7.0 pairs with labelle-assembler 0.156.1. Since 0.155.0 the assembler knows no graphics backend
 ([Epic labelle-assembler#1050](https://github.com/labelle-toolkit/labelle-assembler/issues/1050)).
 A project names the backend it uses, and its version, the way it names plugins.
 
@@ -11,7 +11,7 @@ labelle upgrade all
 ```
 
 This moves the pins and names the backend the project already used, at the same
-version. If you keep your own pins, set `.assembler_version = "0.156.0"` first
+version. If you keep your own pins, set `.assembler_version = "0.156.1"` first
 and then run `labelle upgrade backend`: on a project that still has `.backend`,
 that changes no version. Comments and layout are kept. Commit the result.
 
@@ -39,7 +39,7 @@ pins. Run it again before you generate, to move the backend.
   `.backend` line; `labelle upgrade` does it too.
 - **The version** no longer follows the assembler. Once the package is named,
   `labelle upgrade backend` moves it to the latest release, and
-  `labelle upgrade backend 0.62.0` to a given one. Offline, give the version.
+  `labelle upgrade backend 0.62.2` to a given one. Offline, give the version.
 
 ## `labelle test` needs `.tests_backend_package`
 
@@ -61,7 +61,7 @@ moves them together.
 ## labelle-imgui
 
 labelle-imgui and labelle-bgfx have to be updated together, because both compile
-against the same zbgfx. labelle-imgui 0.24.0 goes with labelle-bgfx 0.62.0. If
+against the same zbgfx. labelle-imgui 0.24.1 goes with labelle-bgfx 0.62.2. If
 you move one with `labelle upgrade backend`, move the other too. The versions
 that match are in the
 [labelle-imgui README](https://github.com/labelle-toolkit/labelle-imgui#versions-that-go-together).
@@ -72,7 +72,7 @@ that match are in the
 needs a network connection. Offline, give both versions:
 
 ```
-labelle init my-game --backend-version=0.62.0 --tests-backend-version=0.6.0
+labelle init my-game --backend-version=0.62.2 --tests-backend-version=0.6.0
 ```
 
 `--backend=<name>` picks another labelle backend, for example `wgpu`.
