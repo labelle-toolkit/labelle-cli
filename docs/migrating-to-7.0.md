@@ -1,6 +1,6 @@
 # Migrating a project to labelle CLI 7.0
 
-CLI 7.0 pairs with labelle-assembler 0.155.0, which knows no graphics backend
+CLI 7.0 pairs with labelle-assembler 0.156.0. Since 0.155.0 the assembler knows no graphics backend
 ([Epic labelle-assembler#1050](https://github.com/labelle-toolkit/labelle-assembler/issues/1050)).
 A project names the backend it uses, and its version, the way it names plugins.
 
@@ -11,7 +11,7 @@ labelle upgrade all
 ```
 
 This moves the pins and names the backend the project already used, at the same
-version. If you keep your own pins, set `.assembler_version = "0.155.0"` first
+version. If you keep your own pins, set `.assembler_version = "0.156.0"` first
 and then run `labelle upgrade backend`: on a project that still has `.backend`,
 that changes no version. Comments and layout are kept. Commit the result.
 
