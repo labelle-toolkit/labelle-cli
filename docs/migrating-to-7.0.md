@@ -42,8 +42,11 @@ graphics libraries. The assembler used to pick its version. Now the project does
 .tests_backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.6.0" },
 ```
 
-`labelle upgrade` adds the line, at the version the tests already used, when it
-rewrites a `.backend` key and whenever the project has a `tests/` directory.
+`labelle upgrade` adds the line when it rewrites a `.backend` key, and whenever
+the project has a `tests/` directory. It writes the labelle-null release the
+assembler used to pick or, in a project whose own backend is labelle-null, that
+same package. The two then need the same version, and `labelle upgrade backend`
+moves them together.
 (`labelle upgrade assembler` only changes the pin.) Without the line,
 `labelle test` fails if the project has a `tests/` directory.
 
