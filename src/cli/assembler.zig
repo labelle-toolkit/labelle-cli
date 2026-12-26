@@ -49,10 +49,10 @@ const std = @import("std");
 /// floor. It also ships the game-shim fix that lets
 /// event flows see the project's game type (labelle-assembler#1026).
 ///
-/// 0.156.0 pairs with the same core 4.0.0 / engine 8.0.0 / gfx 4.0.0. Since
+/// 0.156.1 pairs with the same core 4.0.0 / engine 8.0.0 / gfx 4.0.0. Since
 /// 0.155.0 it knows no backend: a project names its own in `.backend_package`
 /// (labelle-assembler#1050, `docs/migrating-to-7.0.md`).
-pub const DEFAULT_ASSEMBLER_VERSION = "0.156.0";
+pub const DEFAULT_ASSEMBLER_VERSION = "0.156.1";
 const builtin = @import("builtin");
 const asm_cache = @import("asm_cache.zig");
 const compatibility = @import("compatibility.zig");
